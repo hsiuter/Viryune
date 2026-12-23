@@ -219,7 +219,7 @@ onUnmounted(()=>{disposed=true;removeEventListener('viryune-start',remoteStart);
  <div v-if="closed" class="finished">Viryune Studio 已結束，可以關閉此分頁。</div>
  <div v-else class="frame">
  <div class="bar">
- <div class="brand"><img :src="mark" width="38" height="38" alt="">Viryune Studio <em>v1.0.0-rc.1</em></div>
+ <div class="brand"><img :src="mark" width="38" height="38" alt="">Viryune Studio <em>v1.0.0-rc.2</em></div>
  <div class="stats" title="Viryune 主程序使用量，不含瀏覽器或遊戲">CPU <b>{{stats?.cpu??'—'}}</b> RAM <b>{{stats?.ram??'—'}}</b></div>
  <div class="badge" role="status" :class="{on:ready&&!offline}">●　{{status}}</div>
  <button @click="refresh" :disabled="active||busy">↻　{{busy?'處理中':'更新來源'}}</button>

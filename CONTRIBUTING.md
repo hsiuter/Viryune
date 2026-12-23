@@ -13,7 +13,8 @@ npm run preview:build
 npm run docs
 cargo test --manifest-path native/Cargo.toml --features studio
 npm run desktop:build   # 只建置執行檔
-npm run installer       # 建置安裝檔
+npm run installer       # 建置安裝檔並檢查，輸出到 release/<版本>
+npm run soak            # 啟動 Viryune 並記錄長時間輸出的狀況
 ```
 
 標示 `ignored` 的測試會用到真實音訊裝置，可能暫時將裝置靜音，請看過說明再執行。

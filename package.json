@@ -2,7 +2,7 @@
   "name": "viryune-studio",
   "private": true,
   "license": "MIT",
-  "version": "1.0.0-rc.1",
+  "version": "1.0.0-rc.2",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -13,7 +13,8 @@
     "preview:build": "npm run build && node preview.mjs",
     "studio:build": "npm run preview:build && cargo build --manifest-path native/Cargo.toml --release --bin viryune-studio --features studio",
     "docs": "node scripts/docs.mjs",
-    "installer": "npm run build && npm run docs && tauri build --ci"
+    "soak": "node scripts/soak.mjs",
+    "installer": "node scripts/package.mjs"
   },
   "dependencies": {
     "vue": "^3.5.13"

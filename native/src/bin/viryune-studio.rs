@@ -95,7 +95,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let key = format!("{:032x}", GUID::new()?.to_u128());
     let url = format!("http://{host}/#studio={key}");
     let panel = Panel::default();
-    println!("Viryune Studio 1.0.0-rc.1   |   保持此視窗開啟。關閉後會停止輸出。\n若需重開面板，請在本機瀏覽器開啟下方私人連結，請勿分享此終端機。\n{url}");
+    println!("Viryune Studio 1.0.0-rc.2   |   保持此視窗開啟。關閉後會停止輸出。\n若需重開面板，請在本機瀏覽器開啟下方私人連結，請勿分享此終端機。\n{url}");
     if !std::env::args().any(|s| s == "--no-browser") {
         open_panel(&url);
     }
