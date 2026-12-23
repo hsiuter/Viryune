@@ -7,7 +7,7 @@ use tauri::{
     AppHandle, Manager, WindowEvent,
 };
 use viryune_native::{
-    desktop::{Action, Close, Desktop, Instance},
+    desktop::{self as native, Action, Close, Desktop, Instance},
     output::panel::{Panel, State},
 };
 
@@ -26,6 +26,10 @@ async fn desktop(app: AppHandle, message: String) -> Result<String, String> {
         "show" => show(&app),
         "tray" => hide(&app),
         "quit" => quit(&app),
+        "manual" => {
+            let folder = app.path().resource_dir().map_err(|e| e.to_string())?;
+            native::open_file(&folder.join("manual.html"))?;
+        }
         _ => {
             let app = app.clone();
             return tauri::async_runtime::spawn_blocking(move || {
@@ -149,6 +153,9 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
 }
 
 fn main() {
+    if std::env::args().any(|a| a == "--shutdown") {
+        std::process::exit(!native::shut_down_running_copy() as i32);
+    }
     let Some(instance) = Instance::acquire() else {
         return;
     };
@@ -161,7 +168,8 @@ fn main() {
                 move |action| act(&app, action)
             }));
             tray(&handle)?;
-            instance.on_show(move || show(&handle));
+            let app = handle.clone();
+            instance.listen(move || show(&handle), move || quit(&app));
             Ok(())
         })
         .on_window_event(|window, event| {

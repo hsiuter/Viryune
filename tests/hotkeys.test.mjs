@@ -12,5 +12,6 @@ test('key presses become layout independent combinations in a fixed order',()=>{
 test('desktop settings keep conflicts next to their key',()=>{
   const s=decodeDesktop('close\task\nnote\t\nkey\ttoggle\tCtrl+Alt+F9\t已被其他程式使用\nkey\tmute\t\t')
   assert.equal(s.close,'ask')
+  assert.equal(decodeDesktop('guided\tfalse').guided,false)
   assert.deepEqual(s.keys,[{id:'toggle',combo:'Ctrl+Alt+F9',error:'已被其他程式使用'},{id:'mute',combo:'',error:''}])
 })

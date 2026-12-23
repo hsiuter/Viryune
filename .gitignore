@@ -12,3 +12,5 @@ src-tauri/gen/
 
 target/
 .vite/
+
+/dist-docs/

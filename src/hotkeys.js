@@ -12,6 +12,6 @@ export function comboFrom(e){
 export function decodeDesktop(text){
   const rows=text.split('\n').map(r=>r.split('\t'))
   const value=name=>rows.find(r=>r[0]===name)?.[1]??''
-  return {close:value('close'),note:value('note'),
+  return {close:value('close'),note:value('note'),guided:value('guided')!=='false',
     keys:rows.filter(r=>r[0]==='key').map(([,id,combo,error])=>({id,combo,error:error??''}))}
 }

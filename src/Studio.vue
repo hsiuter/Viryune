@@ -21,7 +21,7 @@ const flag=i=>active.value?state.value[i]==='true':Boolean(profile.value.flags[i
 const meter=i=>Number(state.value[i]||0)
 const stats=ref(null)
 const resetDialog=ref(null)
-const settings=ref({close:'',note:'',keys:[]}), keysDialog=ref(null), closeDialog=ref(null)
+const settings=ref({close:'',note:'',guided:true,keys:[]}), guide=ref(null), keysDialog=ref(null), closeDialog=ref(null)
 const recording=ref(''), keyError=ref('')
 const native=async(...fields)=>{
  const text=await window.__TAURI__.core.invoke('desktop',{message:fields.join('\n')})
@@ -207,7 +207,7 @@ onMounted(async()=>{
   addEventListener('viryune-start',remoteStart)
   addEventListener('viryune-close',askClose)
   addEventListener('keydown',onKey,true)
-  native('get').catch(e=>{notice.value=String(e)})
+  native('get').then(()=>{if(!settings.value.guided)guide.value.showModal()}).catch(e=>{notice.value=String(e)})
  }
  await refresh();poll();monitor()
 })
@@ -219,10 +219,11 @@ onUnmounted(()=>{disposed=true;removeEventListener('viryune-start',remoteStart);
  <div v-if="closed" class="finished">Viryune Studio 已結束，可以關閉此分頁。</div>
  <div v-else class="frame">
  <div class="bar">
- <div class="brand"><img :src="mark" width="38" height="38" alt="">Viryune Studio <em>v0.9.0</em></div>
+ <div class="brand"><img :src="mark" width="38" height="38" alt="">Viryune Studio <em>v1.0.0-rc.1</em></div>
  <div class="stats" title="Viryune 主程序使用量，不含瀏覽器或遊戲">CPU <b>{{stats?.cpu??'—'}}</b> RAM <b>{{stats?.ram??'—'}}</b></div>
  <div class="badge" role="status" :class="{on:ready&&!offline}">●　{{status}}</div>
  <button @click="refresh" :disabled="active||busy">↻　{{busy?'處理中':'更新來源'}}</button>
+ <button v-if="desktop" @click="guide.showModal()">使用教學</button>
  <button v-if="desktop" @click="keyError='';keysDialog.showModal()">快捷鍵</button>
  <button :disabled="active||busy" :title="active?'請先停止輸出':''" @click="desktop?native('quit'):quit()">結束程式</button>
  </div>
@@ -255,6 +256,19 @@ onUnmounted(()=>{disposed=true;removeEventListener('viryune-start',remoteStart);
  <option v-if="settings.close==='ask'" value="ask" disabled>第一次關閉時詢問</option>
  <option value="tray">縮到系統匣，繼續輸出</option><option value="quit">停止輸出並結束程式</option></select>
  <div class="actions"><button @click="keysDialog.close()">完成</button></div>
+ </dialog>
+ <dialog v-if="desktop" ref="guide" class="guide" aria-labelledby="guideTitle" @close="settings.guided||native('guided').catch(()=>{})">
+ <h2 id="guideTitle">第一次使用 Viryune</h2>
+ <ol>
+ <li><b>準備角色</b>　在 VTube Studio 開啟 Spout2 輸出與透明背景。不用角色的話，「角色來源」選「關閉角色」。</li>
+ <li><b>選擇遊戲</b>　先開啟遊戲，建議用無邊框視窗，再按「更新來源」並選擇遊戲視窗。</li>
+ <li><b>選擇音訊</b>　{{autoId?'用預設的「自動（建議）」即可。輸出時會把一個閒置裝置靜音，停止後還原。':'這台電腦目前沒有可自動使用的閒置裝置。請看完整手冊的 Voicemeeter 設定。'}}</li>
+ <li><b>開始輸出</b>　按「開始輸出」，在出現的 Viryune Output 視窗拖曳角色、用滾輪縮放。</li>
+ <li><b>在 Discord 分享</b>　分享「Viryune Output」這個<b>視窗</b>並開啟音訊，不要分享整個螢幕。</li>
+ </ol>
+ <p>第一次直播前，請用另一個帳號確認觀眾聽得到遊戲聲。</p>
+ <p v-if="keyError" class="problem" role="alert">{{keyError}}</p>
+ <div class="actions"><button @click="native('manual').catch(e=>{keyError=String(e)})">開啟完整手冊</button><button class="on" autofocus @click="guide.close()">開始使用</button></div>
  </dialog>
  <dialog v-if="desktop" ref="closeDialog" aria-labelledby="closeTitle">
  <h2 id="closeTitle">關閉視窗後要繼續執行嗎？</h2>

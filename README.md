@@ -1,8 +1,14 @@
 # Viryune Studio
 
-[開發路線圖與版本驗收清單](ROADMAP.md) · [使用手冊：音訊設定與 Voicemeeter](docs/使用手冊.md)
+[使用手冊](docs/使用手冊.md) · [更新紀錄](CHANGELOG.md) · [開發路線圖](ROADMAP.md) · [參與開發](CONTRIBUTING.md)
 
 Viryune 是為 Windows Discord 直播設計的免費開源軟體專案。目標是用同一個視窗分享遊戲畫面、透明角色和遊戲聲音。採用 [MIT 授權](LICENSE)。
+
+## v1.0 安裝版（測試中）
+
+`npm run installer` 會產生 `src-tauri/target/release/bundle/nsis` 下的安裝檔，內含使用手冊、授權與第三方元件聲明。安裝在目前使用者底下，不需要系統管理員權限，需要 Windows 11。
+
+安裝檔尚未簽章，Windows 會顯示警告。更新或移除前，安裝程式會先請執行中的 Viryune 正常關閉，還原裝置靜音。
 
 ## v0.9.0 系統匣與全域快捷鍵
 

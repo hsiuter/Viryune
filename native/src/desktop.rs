@@ -9,11 +9,11 @@ use std::{
     time::Duration,
 };
 use windows::{
-    core::{w, GUID},
+    core::{w, GUID, HSTRING},
     Win32::{
         Foundation::*,
         System::Threading::*,
-        UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
+        UI::{Input::KeyboardAndMouse::*, Shell::ShellExecuteW, WindowsAndMessaging::*},
     },
 };
 
@@ -95,6 +95,8 @@ struct Settings {
     toggle: String,
     mute: String,
     hide: String,
+    /// The first-run guide was closed at least once.
+    guided: bool,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -104,6 +106,7 @@ impl Default for Settings {
             toggle: "Ctrl+Alt+F9".into(),
             mute: "Ctrl+Alt+F10".into(),
             hide: "Ctrl+Alt+F11".into(),
+            guided: false,
         }
     }
 }
@@ -291,7 +294,11 @@ impl Desktop {
             Close::Tray => "tray",
             Close::Quit => "quit",
         };
-        let mut rows = vec![format!("close\t{close}"), format!("note\t{}", inner.note)];
+        let mut rows = vec![
+            format!("close\t{close}"),
+            format!("note\t{}", inner.note),
+            format!("guided\t{}", inner.settings.guided),
+        ];
         for (i, (_, name)) in ACTIONS.iter().enumerate() {
             let error = inner.errors[i].as_deref().unwrap_or("");
             rows.push(format!("key\t{name}\t{}\t{error}", inner.settings.text(i)));
@@ -326,6 +333,12 @@ impl Desktop {
                 self.save(&next)?;
                 inner.settings = next;
             }
+            ["guided"] => {
+                let mut inner = self.inner.lock().unwrap();
+                let next = Settings { guided: true, ..inner.settings.clone() };
+                self.save(&next)?;
+                inner.settings = next;
+            }
             _ => return Err("無效指令".into()),
         }
         Ok(self.describe())
@@ -335,29 +348,78 @@ impl Desktop {
 /// Held for the life of the process. A second start wakes the first one and exits.
 pub struct Instance {
     show: HANDLE,
+    quit: HANDLE,
+}
+/// VIRYUNE_INSTANCE keeps automated tests apart from a copy the user is running.
+fn event_name(kind: &str) -> HSTRING {
+    let scope = std::env::var("VIRYUNE_INSTANCE").unwrap_or_default();
+    format!("Local\\Viryune.Studio{scope}.{kind}").into()
 }
 unsafe impl Send for Instance {}
 impl Instance {
     pub fn acquire() -> Option<Self> {
         unsafe {
-            let show = CreateEventW(None, false, false, w!("Local\\Viryune.Studio.Show")).ok()?;
+            let show = CreateEventW(None, false, false, &event_name("Show")).ok()?;
             if GetLastError() == ERROR_ALREADY_EXISTS {
                 let _ = AllowSetForegroundWindow(ASFW_ANY);
                 let _ = SetEvent(show);
                 let _ = CloseHandle(show);
                 return None;
             }
-            Some(Self { show })
+            let quit = CreateEventW(None, false, false, &event_name("Quit")).ok()?;
+            Some(Self { show, quit })
         }
     }
-    pub fn on_show(self, run: impl Fn() + Send + 'static) {
+    pub fn listen(self, show: impl Fn() + Send + 'static, quit: impl Fn() + Send + 'static) {
         thread::spawn(move || {
             let this = self;
-            while unsafe { WaitForSingleObject(this.show, INFINITE) } == WAIT_OBJECT_0 {
-                run();
+            loop {
+                match unsafe { WaitForMultipleObjects(&[this.show, this.quit], false, INFINITE) } {
+                    WAIT_OBJECT_0 => show(),
+                    e if e.0 == WAIT_OBJECT_0.0 + 1 => quit(),
+                    _ => return,
+                }
             }
         });
     }
+}
+
+/// Used by the installer. Asks a running copy to quit normally and waits for it, then
+/// restores any device that an earlier crash left muted. Returns false on timeout.
+pub fn shut_down_running_copy() -> bool {
+    let name = event_name("Quit");
+    let open = || unsafe { OpenEventW(EVENT_MODIFY_STATE, false, &name) };
+    let mut gone = false;
+    if let Ok(event) = open() {
+        unsafe {
+            let _ = SetEvent(event);
+            let _ = CloseHandle(event);
+        }
+    }
+    for _ in 0..100 {
+        // The event disappears together with the process that owns it.
+        match open() {
+            Ok(event) => unsafe {
+                let _ = CloseHandle(event);
+            },
+            Err(_) => {
+                gone = true;
+                break;
+            }
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    let _ = crate::audio::routes();
+    gone
+}
+pub fn open_file(path: &std::path::Path) -> Result<(), String> {
+    if !path.is_file() {
+        return Err("找不到使用手冊檔案".into());
+    }
+    let file = HSTRING::from(path);
+    let result = unsafe { ShellExecuteW(None, w!("open"), &file, None, None, SW_SHOWNORMAL) };
+    // ShellExecute reports success as any value above 32.
+    if result.0 as isize > 32 { Ok(()) } else { Err("無法開啟使用手冊".into()) }
 }
 
 #[cfg(test)]
@@ -408,11 +470,14 @@ mod tests {
         a.request("pause").unwrap();
         assert!(!a.request("resume").unwrap().contains("已被"));
 
+        assert!(a.request("get").unwrap().contains("guided\tfalse"));
+        a.request("guided").unwrap();
         a.request("close\ntray").unwrap();
         a.request("key\nhide\nCtrl+Alt+Shift+F21").unwrap();
         drop(a);
         let again = Desktop::open(Some(file.clone()), |_| {});
         assert_eq!(again.close(), Close::Tray);
+        assert!(again.request("get").unwrap().contains("guided\ttrue"));
         assert!(again.request("get").unwrap().contains("key\thide\tCtrl+Alt+Shift+F21\t"));
         drop(again);
         fs::remove_dir_all(file.parent().unwrap()).unwrap();
