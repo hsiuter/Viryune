@@ -1,0 +1,15 @@
+[package]
+name = "viryune-studio"
+version = "0.9.0"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+viryune-native = { path = '../native' }
+tauri = { version = "2", features = ["tray-icon"] }
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]
+

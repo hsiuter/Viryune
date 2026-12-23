@@ -1,0 +1,348 @@
+<script setup>
+import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { decodeProfile, initialRoute, routeDevice } from './profiles.js'
+import { resources, audioState, audioReport, labEndpoints } from './monitor.js'
+import mark from './viryune.svg'
+import { createControl } from './control.js'
+import { comboFrom, decodeDesktop, labels } from './hotkeys.js'
+const desktop = !!window.__TAURI__
+const request = createControl(window.__TAURI__,location.hash)
+const windows=ref([]), senders=ref([]), devices=ref([])
+const game=ref(''), avatar=ref(''), route=ref('off'), confirmed=ref(false)
+const profile=ref(decodeProfile('new')), hint=ref(''), storage=ref('')
+const busy=ref(false), notice=ref(''), state=ref(['idle']), closed=ref(false), offline=ref(false)
+const active=computed(()=>state.value[0]!=='idle')
+const ready=computed(()=>state.value[0]==='live')
+const autoId=ref('')
+const device=computed(()=>routeDevice(devices.value,route.value,autoId.value))
+const quiet=computed(()=>device.value?.[5]==='mute')
+const preview=computed(()=>game.value==='avatar')
+const flag=i=>active.value?state.value[i]==='true':Boolean(profile.value.flags[i])
+const meter=i=>Number(state.value[i]||0)
+const stats=ref(null)
+const resetDialog=ref(null)
+const settings=ref({close:'',note:'',keys:[]}), keysDialog=ref(null), closeDialog=ref(null)
+const recording=ref(''), keyError=ref('')
+const native=async(...fields)=>{
+ const text=await window.__TAURI__.core.invoke('desktop',{message:fields.join('\n')})
+ if(text)settings.value=decodeDesktop(text)
+}
+const shortcut=id=>settings.value.keys.find(k=>k.id===id&&!k.error)?.combo
+async function record(id){
+ keyError.value=''
+ recording.value=id
+ // Otherwise the current combination fires instead of reaching this dialog.
+ await native('pause')
+}
+async function saveKey(id,combo){
+ recording.value=''
+ try{await native('key',id,combo);keyError.value=''}
+ catch(e){keyError.value=labels[id]+'：'+String(e)+'，保留原設定。';await native('resume')}
+}
+async function stopRecording(){
+ recording.value=''
+ await native('resume')
+}
+function onKey(e){
+ if(!recording.value)return
+ e.preventDefault()
+ e.stopPropagation()
+ if(e.code==='Escape'){stopRecording();return}
+ const combo=comboFrom(e)
+ if(combo&&!e.repeat)saveKey(recording.value,combo)
+}
+async function setClose(mode,act){
+ try{
+ await native('close',mode)
+ if(act){closeDialog.value.close();await native(mode)}
+ }catch(e){keyError.value=notice.value=String(e)}
+}
+const askClose=()=>{if(!closeDialog.value.open)closeDialog.value.showModal()}
+// Tray and hotkeys start through the same checks as the button.
+async function remoteStart(){
+ if(active.value||busy.value)return
+ await refresh()
+ if(allowed.value&&!notice.value)await toggle()
+ if(!active.value||notice.value){
+  if(!notice.value)notice.value=game.value?'目前的音訊或角色設定需要確認，請檢查後按「開始輸出」。':'找不到上次的遊戲，請先開啟遊戲或手動選擇視窗。'
+  await native('show')
+ }
+}
+const lab=ref(null), testing=ref(false), result=ref(null)
+const canTest=computed(()=>!busy.value&&!offline.value&&!active.value&&!preview.value&&game.value&&
+  device.value&&(device.value[3]==='free'||(device.value[3]==='unknown'&&confirmed.value)))
+const endpoints=ref([]), candidate=ref(null), labConfirmed=ref(false)
+function openTest(endpoint=null){
+ candidate.value=endpoint
+ result.value=null
+ labConfirmed.value=false
+ lab.value.showModal()
+}
+const testReady=computed(()=>candidate.value?
+ !busy.value&&!offline.value&&!active.value&&
+ (candidate.value.state==='free'||(candidate.value.state==='unknown'&&labConfirmed.value)):canTest.value)
+async function testAudio(){
+ if(!testReady.value)return
+ const target=candidate.value?.id??device.value[1]
+ busy.value=testing.value=true
+ result.value=null
+ try{
+  const data=await request(candidate.value?'lab-test':'audio-test',target,'acknowledged',(candidate.value?labConfirmed.value:confirmed.value)?'yes':'no')
+  result.value=audioReport(data)
+ }catch(e){result.value={passed:false,detail:String(e)}}
+ finally{busy.value=testing.value=false}
+}
+const reconnecting=computed(()=>!offline.value&&ready.value&&avatar.value&&!flag(2)&&!flag(1))
+const audioLabel=computed(()=>audioState(route.value,{
+ live:ready.value,ready:flag(12),relay:flag(19),muted:flag(7),error:state.value[13]
+}))
+let statsTimer
+async function monitor(){
+ try{ stats.value=resources(await request('resources'),stats.value,performance.now()) }
+ catch{stats.value=null}
+ if(!disposed&&!closed.value)statsTimer=setTimeout(monitor,1500)
+}
+const level=i=>meter(i)?20*Math.log10(meter(i)/32768):-Infinity
+const db=i=>Number.isFinite(level(i))?level(i).toFixed(1)+' dB':'−∞ dB'
+const missing=computed(()=>!['off','meter'].includes(route.value)&&!device.value)
+const allowed=computed(()=>game.value && (!preview.value||avatar.value) && !missing.value && device.value?.[3]!=='busy' && (device.value?.[3]!=='unknown'||confirmed.value))
+async function loadProfile(){
+ confirmed.value=false
+ const p=decodeProfile(game.value?await request('profile',game.value):'new')
+ profile.value=p
+ avatar.value=p.saved?p.sender:(senders.value.find(s=>/vtubestudio/i.test(s[1]))?.[1]||'VTubeStudioSpout')
+ route.value=initialRoute(p,preview.value,autoId.value)
+ if(game.value)hint.value=p.temporary?'無法取得遊戲路徑，本次設定不會儲存。':p.saved?'已載入設定檔，變更會自動儲存。':route.value==='auto'?'新設定檔，已自動選擇閒置的音訊裝置。':'新設定檔，預設關閉音訊。'
+}
+async function editProfile(action){
+ if(!game.value||active.value)return
+ busy.value=true
+ notice.value=''
+ confirmed.value=false
+ try{
+ if(action==='save'&&profile.value.temporary)return
+ if(action==='reset')storage.value=await request('reset',game.value)
+ else if(action==='save')storage.value=await request('save',game.value,avatar.value,route.value,profile.value.height,profile.value.fps)
+ await loadProfile()
+ }catch(e){notice.value=String(e);game.value=''}
+ finally{busy.value=false}
+}
+const status=computed(()=>offline.value?'連線中斷':reconnecting.value&&preview.value?'等待角色':ready.value?'輸出中':active.value?'準備中':'待機')
+const refresh=async()=>{
+ busy.value=true
+ notice.value=''
+ try{
+ const rows=(await request('list')).split('\n').map(row=>row.split('\t'))
+ windows.value=rows.filter(r=>r[0]==='window'&&!/^Viryune Studio(?:$| - )/.test(r[2]))
+ senders.value=rows.filter(r=>r[0]==='sender')
+ endpoints.value=labEndpoints(rows)
+ devices.value=rows.filter(r=>r[0]==='device')
+ autoId.value=rows.find(r=>r[0]==='auto')?.[1]||''
+ if(!active.value){
+ storage.value=rows.find(r=>r[0]==='storage')?.[1]||''
+ hint.value=rows.find(r=>r[0]==='hint')?.[1]||''
+ if(!preview.value && !windows.value.some(w=>w[1]===game.value))game.value=rows.find(r=>r[0]==='restore')?.[1]||''
+ await loadProfile()
+ }
+ notice.value=rows.find(r=>r[0]==='warning')?.[1]||''
+ }catch(e){notice.value=String(e)}finally{busy.value=false}
+}
+let timer,disposed=false,hold=0,revision=0
+async function poll(){
+ try{
+ const before=revision
+ const data=(await request('status')).split('\t')
+ if(before===revision&&!busy.value&&Date.now()>=hold){
+   const ended=active.value&&data[0]==='idle'
+   state.value=data
+   if(data.length>=24){
+     profile.value.height=Number(data[21])
+     profile.value.fps=Number(data[22])
+   }
+   if(data.length>=20){
+     game.value=data[16]
+     avatar.value=data[17]
+     route.value=data[18]
+     storage.value=data[20]||''
+   }
+   if(ended||offline.value){if(ended)game.value='';await refresh()}
+   offline.value=false
+ }
+ }catch{offline.value=true}
+ if(!disposed&&!closed.value)timer=setTimeout(poll,active.value?200:900)
+}
+async function command(...args){
+ try{await request(...args)}catch(e){notice.value=String(e)}
+}
+async function toggle(){
+ revision++
+ busy.value=true
+ notice.value=''
+ try{
+ if(active.value){await request('stop')}
+ else{
+ await request('start',game.value,avatar.value,preview.value?'off':route.value,profile.value.gain,confirmed.value?'yes':'no',profile.value.height,profile.value.fps)
+ state.value=['starting']
+ }
+ }catch(e){notice.value=String(e)}
+ finally{revision++;busy.value=false}
+}
+function slider(name,idx,e){
+ hold=Date.now()+320
+ state.value[idx]=e.target.value
+ command(name,e.target.value)
+}
+function position(e){
+ if(!ready.value)return
+ const r=e.currentTarget.getBoundingClientRect()
+ command('position',Math.round((e.clientX-r.left)*1280/r.width),Math.round((e.clientY-r.top)*720/r.height))
+}
+async function quit(){
+ try{await request('quit');closed.value=true;clearTimeout(timer);clearTimeout(statsTimer)}catch(e){notice.value=String(e)}
+}
+onMounted(async()=>{
+ const icon=document.createElement('link')
+ icon.rel='icon';icon.href=mark;document.head.appendChild(icon)
+ if(desktop){
+  addEventListener('viryune-start',remoteStart)
+  addEventListener('viryune-close',askClose)
+  addEventListener('keydown',onKey,true)
+  native('get').catch(e=>{notice.value=String(e)})
+ }
+ await refresh();poll();monitor()
+})
+onUnmounted(()=>{disposed=true;removeEventListener('viryune-start',remoteStart);removeEventListener('viryune-close',askClose);removeEventListener('keydown',onKey,true);clearTimeout(timer);clearTimeout(statsTimer)})
+</script>
+
+<template>
+<div class="studio">
+ <div v-if="closed" class="finished">Viryune Studio 已結束，可以關閉此分頁。</div>
+ <div v-else class="frame">
+ <div class="bar">
+ <div class="brand"><img :src="mark" width="38" height="38" alt="">Viryune Studio <em>v0.9.0</em></div>
+ <div class="stats" title="Viryune 主程序使用量，不含瀏覽器或遊戲">CPU <b>{{stats?.cpu??'—'}}</b> RAM <b>{{stats?.ram??'—'}}</b></div>
+ <div class="badge" role="status" :class="{on:ready&&!offline}">●　{{status}}</div>
+ <button @click="refresh" :disabled="active||busy">↻　{{busy?'處理中':'更新來源'}}</button>
+ <button v-if="desktop" @click="keyError='';keysDialog.showModal()">快捷鍵</button>
+ <button :disabled="active||busy" :title="active?'請先停止輸出':''" @click="desktop?native('quit'):quit()">結束程式</button>
+ </div>
+ <div class="hero">
+ <div><div class="over">DISCORD　 /　 APPLICATION WINDOW</div>
+ <h1>Viryune Output</h1><div class="muted">{{profile.height*16/9}} × {{profile.height}} · {{ready ? '本機輸出 '+(meter(23)>0?meter(23).toFixed(1)+' FPS':'測量中') : 'DirectX 11'}}</div></div>
+ <div class="modes">
+ <label>解析度<select v-model.number="profile.height" :disabled="active||busy||!game" @change="editProfile('save')">
+ <option v-for="h in [720,1080,1440]" :key="h" :value="h">{{h}}p</option></select></label>
+ <label>目標幀率<select v-model.number="profile.fps" :disabled="active||busy||!game" @change="editProfile('save')">
+ <option v-for="f in [30,60]" :key="f" :value="f">{{f}} FPS</option></select></label>
+ </div>
+ <button class="run" :class="{stopBtn:active}" :disabled="busy||offline||(!active&&!allowed)" @click="toggle">{{active?'■　停止輸出':'▶　開始輸出'}}</button>
+ </div>
+ <div v-if="offline||notice||(!active&&state[1])||state[13]" class="warning" role="alert">{{offline?'連線中斷，正在重試。若主程式已關閉，請重新開啟 Viryune Studio。':notice||state[13]||state[1]}}</div>
+ <div v-if="reconnecting" class="retry" role="status">等待 {{avatar}}，每秒自動重連。請確認 VTube Studio 已開啟 Spout2。</div>
+ <dialog v-if="desktop" ref="keysDialog" aria-labelledby="keysTitle" @close="recording&&stopRecording()" @cancel="recording&&$event.preventDefault()">
+ <h2 id="keysTitle">快捷鍵與關閉方式</h2>
+ <p>在遊戲中也有效。請搭配 Ctrl、Alt 或 Win，並避開遊戲本身的按鍵。</p>
+ <p v-if="settings.note" class="problem">{{settings.note}}</p>
+ <div v-for="k in settings.keys" :key="k.id" class="keyRow">
+ <span>{{labels[k.id]}}</span>
+ <button :class="{on:recording===k.id}" @click="recording===k.id?stopRecording():record(k.id)">{{recording===k.id?'請按組合鍵，Esc 取消':k.combo||'未設定'}}</button>
+ <button :disabled="!k.combo||!!recording" :aria-label="'清除'+labels[k.id]" @click="saveKey(k.id,'')">清除</button>
+ <small v-if="k.error" class="problem">{{k.error}}，目前無效</small>
+ </div>
+ <p v-if="keyError" class="problem" role="alert">{{keyError}}</p>
+ <label for="closeMode">按下視窗的 ✕ 時</label>
+ <select id="closeMode" :value="settings.close" @change="setClose($event.target.value)">
+ <option v-if="settings.close==='ask'" value="ask" disabled>第一次關閉時詢問</option>
+ <option value="tray">縮到系統匣，繼續輸出</option><option value="quit">停止輸出並結束程式</option></select>
+ <div class="actions"><button @click="keysDialog.close()">完成</button></div>
+ </dialog>
+ <dialog v-if="desktop" ref="closeDialog" aria-labelledby="closeTitle">
+ <h2 id="closeTitle">關閉視窗後要繼續執行嗎？</h2>
+ <p>縮到系統匣後，Viryune 會繼續輸出，快捷鍵也有效。可從工作列右側的圖示重新開啟或結束。</p>
+ <p v-if="active" class="problem">目前正在輸出，結束程式會中斷直播畫面。</p>
+ <p>之後會記住這個選擇，可在「快捷鍵」中更改。</p>
+ <div class="actions"><button @click="setClose('quit',true)">結束程式</button><button class="on" autofocus @click="setClose('tray',true)">縮到系統匣</button></div>
+ </dialog>
+ <dialog ref="resetDialog" aria-labelledby="resetTitle">
+ <h2 id="resetTitle">重設{{preview?'角色預覽':'此遊戲'}}設定？</h2>
+ <p>將清除角色位置、音訊裝置、解析度與幀率設定。</p>
+ <form method="dialog" class="actions"><button autofocus>取消</button><button class="stopBtn" @click="editProfile('reset')">確認重設</button></form>
+ </dialog>
+ <dialog ref="lab" aria-labelledby="labTitle" @cancel="testing&&$event.preventDefault()">
+ <h2 id="labTitle">Viryune Audio · 聲道測試</h2>
+ <p class="target">{{candidate?.name??device?.[2]}}</p>
+ <label class="confirm" v-if="candidate?.state==='unknown'"><input type="checkbox" v-model="labConfirmed" :disabled="testing">已確認測試通道閒置且無回送</label>
+ <p>將以 48 kHz 先送左聲道，再送右聲道，各 0.25 秒。{{!candidate&&quiet?'測試期間會將此裝置靜音，結束後還原。':'若裝置有回送，你可能聽見兩聲測試音。請先確認虛擬通道閒置，且沒有回送到耳機、喇叭或麥克風。'}}</p>
+ <p v-if="testing" role="status">正在比對 Viryune 的程序回讀…</p>
+ <div v-else-if="result" role="status" class="report">
+ <b :class="{problem:!result.passed}">{{result.passed?'左右聲道回讀通過':'未能確認雙聲道回讀'}}</b>
+ <p>{{result.detail}}</p>
+ <p v-if="result.reason" class="problem">{{result.reason}}</p>
+ </div>
+ <p>這項測試不會建立新裝置。仍需在 Discord 確認觀眾收音，並檢查本機有沒有重複播放。</p>
+ <div class="actions"><button :disabled="testing" @click="lab.close()">關閉</button>
+ <button class="on" :disabled="!testReady" @click="testAudio">{{result?'重新測試':'確認並播放測試音'}}</button></div>
+ </dialog>
+ <div class="columns">
+ <div class="card">
+ <h2>直播來源 <button :disabled="!game||busy||active||profile.temporary" @click="resetDialog.showModal()">{{preview?'重設預覽':'重設此遊戲'}}</button></h2>
+ <p v-if="storage" class="note">{{storage}}</p>
+ <p v-if="hint&&!active">{{hint}}</p>
+ <label>遊戲視窗</label>
+ <select aria-label="遊戲視窗" v-model="game" :disabled="active||busy" @change="editProfile('load')">
+ <option disabled value="">選擇要分享的視窗</option><option value="avatar">僅預覽角色</option>
+ <option v-for="w in windows" :key="w[1]" :value="w[1]">{{w[2]}}　·　{{w[1].split(':')[1]}}</option>
+ </select>
+ <label>角色來源 <span v-if="active&&avatar">{{flag(2)?'已隱藏':flag(1)?'已連線':'等待訊號'}}</span></label>
+ <select aria-label="Spout2" v-model="avatar" :disabled="active||busy||!game" @change="editProfile('save')"><option value="">關閉角色</option>
+ <option v-for="s in senders" :key="s[1]" :value="s[1]">{{s[1]}}</option>
+ <option v-if="!senders.some(s=>s[1]==='VTubeStudioSpout')" value="VTubeStudioSpout">等待 VTubeStudioSpout</option>
+ <option v-if="avatar&&avatar!=='VTubeStudioSpout'&&!senders.some(s=>s[1]===avatar)" :value="avatar">等待 {{avatar}}</option></select>
+ <div class="routeHead"><label for="route">遊戲音訊 · 48 kHz 雙聲道</label>
+ <button v-if="!active" :disabled="!canTest" @click="openTest()">測試聲道</button></div>
+ <select id="route" aria-label="音訊轉送" v-model="route" :disabled="active||busy||preview||!game" @change="editProfile('save')">
+ <option v-if="missing&&route!=='auto'" disabled :value="route">上次的裝置尚未連接</option>
+ <option v-if="autoId||route==='auto'" value="auto" :disabled="!autoId">{{autoId?'自動（建議）· '+devices.find(d=>d[1]===autoId)?.[2]:'自動 · 目前沒有閒置裝置'}}</option>
+ <option value="off">關閉音訊</option><option value="meter">僅監看遊戲音量</option>
+ <option v-for="d in devices" :key="d[1]" :value="d[1]" :disabled="d[3]==='busy'">{{d[2]}} · {{d[4]}}{{d[5]==='mute'&&d[3]!=='busy'?' · 轉送時靜音':''}}</option>
+ </select>
+ <p v-if="!active&&(missing||device?.[3]==='busy')" class="note">{{route==='auto'?'沒有閒置的內建音效或螢幕音訊。請手動選擇裝置，或使用 Voicemeeter 等虛擬通道。':'原裝置不可用。請重新連接後更新來源，或手動選擇其他音訊模式。'}}</p>
+ <label class="confirm" v-if="device?.[3]==='unknown'"><input type="checkbox" v-model="confirmed" :disabled="active">{{quiet?'已確認沒有其他程式使用此裝置':'已確認此通道閒置，且未回送至耳機或麥克風'}}</label>
+ <p>{{preview?'角色預覽不擷取遊戲音訊。':route==='meter'?'此模式只顯示音量，不會轉送遊戲聲音。':quiet?(active?'「'+device[2]+'」已靜音，停止輸出後會還原。直播中請勿取消靜音。':'輸出期間會將「'+device[2]+'」整個靜音，停止後還原。觀眾仍聽得到，但你無法用它聽聲音。'):device?'請使用未回送的虛擬通道，避免遊戲聲音重複播放。':'若要分享遊戲聲，請選擇獨立音訊輸出裝置。'}}</p>
+ </div>
+ <div class="card">
+ <h2>角色位置 <button :disabled="!ready" @click="command('key','reset')">重設</button></h2>
+ <div class="pad" @click="position" :class="{enabled:ready}">
+ <div class="inner"></div>
+ <div class="pin" :class="{dim:flag(2)}" :style="{left:(state[14]??profile.x)/12.8+'%',top:(state[15]??profile.y)/7.2+'%'}"><svg viewBox="0 0 36 36" width="36" height="36" fill="currentColor"><circle cx="18" cy="12" r="6"/><path d="M6 30a12 10 0 0124 0z"/></svg></div>
+ <small>16:9</small>
+ </div>
+ <p>輸出後點擊定位，或在輸出視窗拖曳角色。</p>
+ <label>縮放 <span>{{state[5]??profile.scale}}%</span></label>
+ <input type="range" aria-label="縮放" min="5" max="400" :value="state[5]??profile.scale" :disabled="!ready" @input="slider('scale',5,$event)">
+ <div class="actions"><button v-for="([key,title,i]) in [['mirror','水平翻轉',3],['flip','上下翻轉',4],['hide','隱藏',2]]" :key="key" :disabled="!ready" :class="{on:flag(i)}" @click="command('key',key)">{{title}}</button></div>
+ </div>
+ </div>
+ <div class="card audio">
+ <div><h2>直播音量 <span class="audioState" :class="{problem:state[13]}">{{audioLabel}}</span><button :disabled="!ready||!flag(12)||!flag(19)" :class="{on:flag(7)}" @click="command('key','mute')">{{flag(7)?'解除靜音':'靜音'}}</button></h2>
+ <label>轉送增益 <span>{{state[6]??profile.gain}}%</span></label>
+ <input aria-label="轉送增益" type="range" :disabled="!ready||!flag(12)||!flag(19)" min="0" max="100" :value="state[6]??profile.gain" @input="slider('gain',6,$event)"></div>
+ <div><div class="level" v-for="([title,i]) in [['遊戲輸入',8],['轉送寫入',9],['程式回讀',10]]" :key="i"><span>{{title}}</span><div><div :style="{width:Math.max(0,100+level(i))+'%'}"></div></div><code>{{db(i)}}</code></div></div>
+ </div>
+ <details v-if="!active" class="labPanel">
+ <summary>Viryune Audio 實驗室 <span>{{endpoints.length?'偵測到 '+endpoints.length+' 個測試裝置':'未偵測到專用裝置'}}</span></summary>
+ <p v-if="!endpoints.length">尚未找到帶有 Viryune 標記的播放裝置。此版本不會安裝驅動，可繼續使用現有虛擬通道。</p>
+ <template v-else>
+ <p>在此測試不會更改遊戲設定。確認回讀正常後，可在「遊戲音訊」手動選取裝置。</p>
+ <div v-for="ep in endpoints" :key="ep.id" class="labRow">
+ <div><b>{{ep.name}} · {{ep.reason}}</b><p>Windows 混音　{{ep.mix}}　／　48 kHz 雙聲道 PCM16　{{ep.format}}</p>
+ <small v-if="endpoints.length>1">{{ep.id}}</small></div>
+ <button :disabled="offline||busy||ep.state==='busy'" @click="openTest(ep)">測試此裝置</button>
+ </div>
+ </template>
+ </details>
+ <div class="foot">在 Discord 分享「Viryune Output」並開啟音訊。{{desktop?(shortcut('toggle')?'開始／停止　'+shortcut('toggle')+(shortcut('mute')?'　　靜音　'+shortcut('mute'):''):''):'關閉面板後仍會輸出，請用「結束程式」離開。'}} <span :class="{problem:meter(11)>0}">略過封包　{{state[11]??0}}</span></div>
+ </div>
+</div>
+</template>
+<style scoped src="./studio.css"></style>
