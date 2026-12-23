@@ -2,7 +2,7 @@
 
 [開發路線圖與版本驗收清單](ROADMAP.md) · [使用手冊：音訊設定與 Voicemeeter](docs/使用手冊.md)
 
-Viryune 是為 Windows Discord 直播設計的免費開源軟體專案。目標是用同一個視窗分享遊戲畫面、透明角色和遊戲聲音。開源授權條款尚未選定，原始碼尚未對外發布。
+Viryune 是為 Windows Discord 直播設計的免費開源軟體專案。目標是用同一個視窗分享遊戲畫面、透明角色和遊戲聲音。採用 [MIT 授權](LICENSE)。
 
 ## v0.9.0 系統匣與全域快捷鍵
 

@@ -1,6 +1,7 @@
 [package]
 name = "viryune-studio"
 version = "0.9.0"
+license = "MIT"
 edition = "2021"
 
 [build-dependencies]
