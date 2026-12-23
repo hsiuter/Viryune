@@ -6,7 +6,7 @@
 
 Viryune 是 Windows 上的 Discord 直播工具。使用者在 **Viryune Studio** 選擇遊戲、VTube Studio 角色與音訊裝置，再到 Discord 分享 **Viryune Output**。遊戲音效隨畫面送出，麥克風由 Discord 語音頻道獨立處理。
 
-操作及建置方式見 [README.md](README.md)。本文件用來追蹤版本範圍、驗收結果與未決事項。完成驗收後勾選工作項目，並記錄日期、測試環境和已知限制。
+操作見[使用手冊](docs/使用手冊.md)，建置方式見[參與開發](CONTRIBUTING.md)。本文件用來追蹤版本範圍、驗收結果與未決事項。完成驗收後勾選工作項目，並記錄日期、測試環境和已知限制。
 
 ## 版本總覽
 
