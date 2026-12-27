@@ -1,3 +1,4 @@
+import {zh} from './i18n.js'
 // Both hosts accept exactly the same line-delimited control messages.
 export function createControl(tauri,hash,send=fetch){
  const token=hash.slice('#studio='.length)
@@ -9,7 +10,7 @@ export function createControl(tauri,hash,send=fetch){
      signal:AbortSignal.timeout(10000)
    })
    const result=await response.text()
-   if(!response.ok)throw Error(result||'本機程式連線失敗')
+   if(!response.ok)throw Error(result||zh('本機程式連線失敗'))
    return result
  }
 }

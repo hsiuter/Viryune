@@ -28,7 +28,8 @@ async fn desktop(app: AppHandle, message: String) -> Result<String, String> {
         "quit" => quit(&app),
         "manual" => {
             let folder = app.path().resource_dir().map_err(|e| e.to_string())?;
-            native::open_file(&folder.join("manual.html"))?;
+            let english = app.state::<Desktop>().english();
+            native::open_file(&folder.join(if english { "manual.en.html" } else { "manual.html" }))?;
         }
         _ => {
             let app = app.clone();
@@ -96,17 +97,18 @@ fn live_icon(base: &Image<'_>) -> Image<'static> {
 }
 
 fn tray(app: &AppHandle) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, "show", "開啟控制面板", true, None::<&str>)?;
-    let toggle = MenuItem::with_id(app, "toggle", "開始輸出", true, None::<&str>)?;
-    let mute = CheckMenuItem::with_id(app, "mute", "直播靜音", false, false, None::<&str>)?;
+    // The texts are written by the loop below, which also follows a language change.
+    let open = MenuItem::with_id(app, "show", "Viryune", true, None::<&str>)?;
+    let toggle = MenuItem::with_id(app, "toggle", "Viryune", true, None::<&str>)?;
+    let mute = CheckMenuItem::with_id(app, "mute", "Viryune", false, false, None::<&str>)?;
     let line = PredefinedMenuItem::separator(app)?;
-    let exit = MenuItem::with_id(app, "quit", "結束 Viryune", true, None::<&str>)?;
+    let exit = MenuItem::with_id(app, "quit", "Viryune", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &toggle, &mute, &line, &exit])?;
     let idle = app.default_window_icon().cloned().ok_or(tauri::Error::WindowNotFound)?.to_owned();
     let live = live_icon(&idle);
     let icon = TrayIconBuilder::with_id("viryune")
         .icon(idle.clone())
-        .tooltip("Viryune · 待機")
+        .tooltip("Viryune")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
@@ -129,23 +131,34 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
         .build(app)?;
     let panel = Arc::clone(app.state::<Arc<Panel>>().inner());
     thread::spawn(move || {
-        let mut last = State::default();
+        let mut last: Option<(State, bool)> = None;
         loop {
-            thread::sleep(Duration::from_millis(400));
+            if last.is_some() {
+                thread::sleep(Duration::from_millis(400));
+            }
             let now = panel.state();
+            let english = icon.app_handle().state::<Desktop>().english();
+            let text = |zh, en| if english { en } else { zh };
             // A click flips the check mark by itself, so it is always written back.
             let _ = mute.set_checked(now.muted && now.relay);
-            if now == last {
+            if last == Some((now, english)) {
                 continue;
             }
-            last = now;
-            let _ = toggle.set_text(if now.active { "停止輸出" } else { "開始輸出" });
+            last = Some((now, english));
+            let _ = open.set_text(text("開啟控制面板", "Open control panel"));
+            let _ = mute.set_text(text("直播靜音", "Mute stream audio"));
+            let _ = exit.set_text(text("結束 Viryune", "Quit Viryune"));
+            let _ = toggle.set_text(if now.active {
+                text("停止輸出", "Stop output")
+            } else {
+                text("開始輸出", "Start output")
+            });
             let _ = mute.set_enabled(now.relay);
             let _ = icon.set_icon(Some(if now.active { live.clone() } else { idle.clone() }));
             let _ = icon.set_tooltip(Some(match (now.active, now.relay && now.muted) {
-                (false, _) => "Viryune · 待機",
-                (true, false) => "Viryune · 輸出中",
-                (true, true) => "Viryune · 輸出中，直播已靜音",
+                (false, _) => text("Viryune · 待機", "Viryune · Idle"),
+                (true, false) => text("Viryune · 輸出中", "Viryune · Live"),
+                (true, true) => text("Viryune · 輸出中，直播已靜音", "Viryune · Live, stream audio muted"),
             }));
         }
     });

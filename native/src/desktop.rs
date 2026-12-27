@@ -12,6 +12,7 @@ use windows::{
     core::{w, GUID, HSTRING},
     Win32::{
         Foundation::*,
+        Globalization::GetUserDefaultUILanguage,
         System::Threading::*,
         UI::{Input::KeyboardAndMouse::*, Shell::ShellExecuteW, WindowsAndMessaging::*},
     },
@@ -97,6 +98,8 @@ struct Settings {
     hide: String,
     /// The first-run guide was closed at least once.
     guided: bool,
+    /// "zh" or "en". Anything else follows Windows.
+    language: String,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -107,10 +110,19 @@ impl Default for Settings {
             mute: "Ctrl+Alt+F10".into(),
             hide: "Ctrl+Alt+F11".into(),
             guided: false,
+            language: String::new(),
         }
     }
 }
 impl Settings {
+    fn english(&self) -> bool {
+        match self.language.as_str() {
+            "en" => true,
+            "zh" => false,
+            // The low ten bits are the primary language, 4 is Chinese.
+            _ => (unsafe { GetUserDefaultUILanguage() }) & 0x3ff != 4,
+        }
+    }
     fn slot(&mut self, i: usize) -> &mut String {
         [&mut self.toggle, &mut self.mute, &mut self.hide].into_iter().nth(i).unwrap()
     }
@@ -265,6 +277,9 @@ impl Desktop {
     pub fn close(&self) -> Close {
         self.inner.lock().unwrap().settings.close
     }
+    pub fn english(&self) -> bool {
+        self.inner.lock().unwrap().settings.english()
+    }
     fn set_key(&self, name: &str, text: &str) -> Result<(), String> {
         let i = ACTIONS.iter().position(|a| a.1 == name).ok_or("無效操作")?;
         let combo = parse(text)?;
@@ -298,6 +313,7 @@ impl Desktop {
             format!("close\t{close}"),
             format!("note\t{}", inner.note),
             format!("guided\t{}", inner.settings.guided),
+            format!("lang\t{}", if inner.settings.english() { "en" } else { "zh" }),
         ];
         for (i, (_, name)) in ACTIONS.iter().enumerate() {
             let error = inner.errors[i].as_deref().unwrap_or("");
@@ -330,6 +346,12 @@ impl Desktop {
                 };
                 let mut inner = self.inner.lock().unwrap();
                 let next = Settings { close, ..inner.settings.clone() };
+                self.save(&next)?;
+                inner.settings = next;
+            }
+            ["lang", language @ ("zh" | "en")] => {
+                let mut inner = self.inner.lock().unwrap();
+                let next = Settings { language: language.to_string(), ..inner.settings.clone() };
                 self.save(&next)?;
                 inner.settings = next;
             }
@@ -472,11 +494,15 @@ mod tests {
 
         assert!(a.request("get").unwrap().contains("guided\tfalse"));
         a.request("guided").unwrap();
+        assert!(a.request("lang\nzh").unwrap().contains("lang\tzh"));
+        assert!(a.request("lang\nen").unwrap().contains("lang\ten"));
+        assert!(a.request("lang\nxx").is_err());
         a.request("close\ntray").unwrap();
         a.request("key\nhide\nCtrl+Alt+Shift+F21").unwrap();
         drop(a);
         let again = Desktop::open(Some(file.clone()), |_| {});
         assert_eq!(again.close(), Close::Tray);
+        assert!(again.english(), "language kept");
         assert!(again.request("get").unwrap().contains("guided\ttrue"));
         assert!(again.request("get").unwrap().contains("key\thide\tCtrl+Alt+Shift+F21\t"));
         drop(again);

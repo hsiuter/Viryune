@@ -9,10 +9,19 @@
 
 !macro NSIS_HOOK_PREINSTALL
   ${IfNot} ${AtLeastBuild} 22000
-    MessageBox MB_OK|MB_ICONSTOP "Viryune 需要 Windows 11。" /SD IDOK
+    ${If} $LANGUAGE = 1028
+      MessageBox MB_OK|MB_ICONSTOP "Viryune 需要 Windows 11。" /SD IDOK
+    ${Else}
+      MessageBox MB_OK|MB_ICONSTOP "Viryune needs Windows 11." /SD IDOK
+    ${EndIf}
     Abort
   ${EndIf}
   !insertmacro VIRYUNE_SHUTDOWN
+!macroend
+
+; The uninstaller asks for a language unless one was stored.
+!macro NSIS_HOOK_POSTINSTALL
+  WriteRegStr HKCU "${MANUPRODUCTKEY}" "Installer Language" $LANGUAGE
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL

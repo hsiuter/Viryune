@@ -17,6 +17,7 @@ Viryune 是 Windows 上的免費開源工具，為 Discord 直播設計，不需
 - **多數情況不用虛擬音訊軟體：** 自動利用電腦上閒置的音訊輸出，並在輸出期間將它靜音。
 - **最高 1440p／60 FPS：** 使用 DirectX 11 在顯示卡上合成。
 - **每個遊戲各自記住設定：** 角色位置、音訊、解析度與幀率。
+- **中英文介面：** 預設跟隨 Windows 語言，可隨時切換。
 - **遊戲中也能控制：** 系統匣與可自訂的全域快捷鍵。
 
 ## 下載
@@ -105,14 +106,14 @@ Viryune is a free, open source Windows 11 app for VTubers who stream on Discord.
 - Settings remembered for each game
 - System tray and global hotkeys
 
-**The app and manual are currently in Traditional Chinese only.**
+From 1.0.0-rc.3, the app is available in English and Traditional Chinese. It follows your Windows language, and you can switch at the top of the panel. See the [English manual](docs/manual.en.md).
 
 ### Quick start
 
 1. Download the `x64-setup.exe` from [Releases](../../releases).
 2. In VTube Studio, turn on Spout2 output and a transparent background.
-3. Start your game. In Viryune, click 更新來源 (refresh sources), then pick the game under 遊戲視窗 (game window).
-4. Leave 遊戲音訊 (game audio) on 自動（建議） (automatic) and click 開始輸出 (start output).
+3. Start your game. In Viryune, press "Refresh sources", then choose the game under "Game window".
+4. Keep "Game audio" on "Automatic (recommended)" and press "Start output".
 5. In Discord, share the **window** named "Viryune Output" with sound on. Do not share your whole screen.
 
 ### Testers wanted

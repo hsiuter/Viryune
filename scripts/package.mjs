@@ -18,7 +18,7 @@ node('scripts/docs.mjs')
 node('node_modules/@tauri-apps/cli/tauri.js','build','--ci')
 
 const exe=join(target,'release/viryune-studio.exe'), setup=join(target,`release/bundle/nsis/Viryune Studio_${version}_x64-setup.exe`)
-const shipped=[exe,setup,join(root,'dist-docs/manual.html'),join(root,'dist-docs/THIRD-PARTY-NOTICES.txt')]
+const shipped=[exe,setup,join(root,'dist-docs/manual.html'),join(root,'dist-docs/manual.en.html'),join(root,'dist-docs/THIRD-PARTY-NOTICES.txt')]
 const found=[]
 for(const file of shipped){
   const data=readFileSync(file)
