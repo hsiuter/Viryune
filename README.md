@@ -1,12 +1,14 @@
 # Viryune Studio
 
+**繁體中文** · [English](#english)
+
 **在 Discord 分享一個視窗，就同時送出遊戲畫面、透明的 VTube Studio 角色和遊戲聲音。**
 
 Viryune 是 Windows 上的免費開源工具，為 Discord 直播設計，不需要 OBS，多數情況也不需要另外安裝虛擬音訊軟體。
 
 ![Viryune Studio 控制面板](docs/images/studio.png)
 
-> 目前是**測試版**，歡迎回報問題。
+> **免費開源測試版，徵求測試者！** 有 USB 音效卡、螢幕喇叭，或使用 Warudo 嗎？[花幾分鐘幫忙測相容性](#徵求測試者)，不需要會寫程式。
 
 ## 功能
 
@@ -30,6 +32,26 @@ Viryune 是 Windows 上的免費開源工具，為 Discord 直播設計，不需
 
 安裝檔**尚未數位簽章**，Windows 可能顯示「已保護您的電腦」。請先核對發行頁面上的 SHA-256，相同再選「其他資訊 → 仍要執行」。
 
+## 徵求測試者
+
+目前只在 VTube Studio 和 Realtek 內建音效上實測過。以下組合**應該可以用，但還沒有人確認**，成功或失敗的結果都很有幫助：
+
+| 你有 | 怎麼測 |
+|---|---|
+| **USB 音效卡、USB 耳機或 DAC** | 在「遊戲音訊」手動選它，並確認它不是你正在聽聲音的裝置 |
+| **螢幕音訊（HDMI／DP）** | 在「遊戲音訊」選螢幕的音訊裝置，或「自動（建議）」 |
+| **Warudo** | 在 Warudo 的攝影機設定開啟透明背景與 Spout 輸出，再到 Viryune 的「角色來源」選擇它 |
+
+照[快速開始](#快速開始)分享到 Discord，請朋友或用另一個帳號確認：聽得到遊戲聲、角色背景透明、你選的裝置沒有發出聲音。
+
+**[回報測試結果](../../issues/new?template=compatibility.md)**（需要 GitHub 帳號）
+
+測試前請知道：
+
+- 輸出期間，選中的實體音訊裝置會被靜音，停止後還原。如果沒有還原，重新開啟 Viryune 就會處理。
+- 安裝檔還沒有數位簽章，所以 Windows 會跳出警告。原始碼全部公開，你可以核對 SHA-256，也可以[自行建置](CONTRIBUTING.md)。
+- 請先用小群組或測試伺服器試，不要第一次就用在正式直播。
+
 ## 快速開始
 
 1. 在 VTube Studio 開啟 Spout2 輸出與透明背景。
@@ -49,7 +71,7 @@ Viryune 是 Windows 上的免費開源工具，為 Discord 直播設計，不需
 
 ## 已知限制
 
-- 免驅動音訊只在 Realtek 內建音效上實測過，螢幕音訊與 USB 裝置尚待驗證。
+- 免驅動音訊只在 Realtek 內建音效上實測過，螢幕音訊、USB 裝置與 Warudo [徵求測試中](#徵求測試者)。
 - 輸出期間，用來轉送的音訊裝置會被靜音，無法用它聽聲音，停止後會還原。
 - 聲音能送到觀眾端，取決於 Discord 目前擷取視窗音訊的方式，Discord 更新後可能改變。
 - 尚未完成長時間連續輸出測試。
@@ -68,4 +90,36 @@ Viryune 是 Windows 上的免費開源工具，為 Discord 直播設計，不需
 
 [MIT](LICENSE)。使用的第三方元件及其授權隨安裝檔附上。
 
-Viryune 是獨立專案，與 Discord、VTube Studio、VB-Audio 沒有從屬或合作關係。
+Viryune 是獨立專案，與 Discord、VTube Studio、Warudo、VB-Audio 沒有從屬或合作關係。
+
+---
+
+## English
+
+**Share one window on Discord with your game, a transparent VTuber avatar, and game audio together.**
+
+Viryune is a free, open source Windows 11 app for VTubers who stream on Discord. It takes a transparent avatar from VTube Studio over Spout2, places it on top of your game, and sends only the game's audio. No OBS is needed, and most PCs need no virtual audio cable.
+
+- Drag to move the avatar, scroll to resize it
+- Up to 1440p at 60 FPS, composited on the GPU
+- Settings remembered for each game
+- System tray and global hotkeys
+
+**The app and manual are currently in Traditional Chinese only.**
+
+### Quick start
+
+1. Download the `x64-setup.exe` from [Releases](../../releases).
+2. In VTube Studio, turn on Spout2 output and a transparent background.
+3. Start your game. In Viryune, click 更新來源 (refresh sources), then pick the game under 遊戲視窗 (game window).
+4. Leave 遊戲音訊 (game audio) on 自動（建議） (automatic) and click 開始輸出 (start output).
+5. In Discord, share the **window** named "Viryune Output" with sound on. Do not share your whole screen.
+
+### Testers wanted
+
+This is a beta, tested so far only with VTube Studio and Realtek onboard audio. If you have a **USB audio device**, **monitor audio (HDMI/DP)**, or use **Warudo**, please try it and [report your result](../../issues/new?template=compatibility.md). Success reports help too, and English is welcome.
+
+- While output is running, Viryune mutes the audio device it uses and restores it when you stop. Pick a device you are not listening on. USB devices must be selected by hand.
+- The installer is not code signed yet, so Windows SmartScreen may show a warning. Compare the SHA-256 on the release page first, or [build it yourself](CONTRIBUTING.md).
+
+Licensed under [MIT](LICENSE). Not affiliated with Discord, VTube Studio, Warudo or VB-Audio.
