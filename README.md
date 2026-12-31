@@ -16,6 +16,7 @@ Viryune 是 Windows 上的免費開源工具，為 Discord 直播設計，不需
 - **只分享遊戲聲音：** 不會混入 YouTube 或好友的語音，麥克風仍由 Discord 處理。
 - **多數情況不用虛擬音訊軟體：** 自動利用電腦上閒置的音訊輸出，並在輸出期間將它靜音。
 - **最高 1440p／60 FPS：** 使用 DirectX 11 在顯示卡上合成。
+- **自動跟隨遊戲：** 從大廳進入對局時自動切換，遊戲重開後接回來，輸出視窗不會關閉。
 - **每個遊戲各自記住設定：** 角色位置、音訊、解析度與幀率。
 - **中英文介面：** 預設跟隨 Windows 語言，可隨時切換。
 - **遊戲中也能控制：** 系統匣與可自訂的全域快捷鍵。
@@ -103,6 +104,7 @@ Viryune is a free, open source Windows 11 app for VTubers who stream on Discord.
 
 - Drag to move the avatar, scroll to resize it
 - Up to 1440p at 60 FPS, composited on the GPU
+- Follows a launcher into its game, and waits when the game closes
 - Settings remembered for each game
 - System tray and global hotkeys
 

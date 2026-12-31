@@ -36,6 +36,22 @@ To change the language, press **EN / 中文** at the top of the panel. It takes 
 
 To see these steps again, press "Guide" in the panel.
 
+### Games that open from a client (such as League of Legends)
+
+1. Under "Game window", choose the **client** and keep "Follow the game window" ticked.
+2. Press "Start output" and share "Viryune Output" on Discord.
+3. When a match starts, picture and sound switch to it within a few seconds. They switch back when the match ends. While no window is available, viewers see "Waiting for the game".
+
+- Viewers also see the client, including your friends list and chat. If you do not want that, wait for the match and choose the **match window** instead. Viryune then only comes back when the next match starts.
+- Viryune only switches to games in the same installation folder, never to other apps. If the launcher and the game are installed in different folders, choose the game window itself.
+- With the option off, the output stops when the chosen window closes.
+
+### Avatar background
+
+If your avatar app can output a transparent background, keep "Remove background color" off. The background may then be any color.
+
+Only choose green, blue or a custom color when the app can output nothing but a solid background, then adjust "Strength". Similar colors on the avatar become transparent too, so avoid black if your avatar has black hair or clothes.
+
 ## 3. Which audio setup should I use?
 
 Viryune plays the game audio to an **output device that you are not using**. That is how Discord can pick it up from Viryune.
@@ -121,6 +137,8 @@ Watch the stream from another Discord account, for example on your phone, and ch
 | My speakers are silent while I stream | Viryune is using that device and has muted it. It is restored when you stop |
 | I hear the game twice | With Voicemeeter, check that A1 to A3 are off on the AUX strip |
 | The game picture is black or frozen | Do not minimize the game, and use borderless window mode |
+| The picture does not switch when a match starts | Check that "Follow the game window" is ticked and that the game runs in borderless window mode. If it still does not work, choose the match window |
+| The avatar has a solid background | Turn on a transparent background in your avatar app. If it has none, use "Remove background color" |
 | The avatar is missing | Check that Spout2 is on in VTube Studio and that it uses the same graphics card as the game, then press "Refresh sources" |
 | The avatar is upside down | Press "Flip". The setting is remembered |
 | The stream is not smooth | Try 1080p at 30 FPS first, then 720p at 30 FPS |

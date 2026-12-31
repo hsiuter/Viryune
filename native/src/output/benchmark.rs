@@ -21,7 +21,7 @@ fn benchmark_modes() -> Result<()> {
                 let now = Instant::now();
                 for i in 0..fps * 2 {
                     layout.x = 800. + i as f32;
-                    g.draw(Some(&game), Some(&avatar), &layout)?;
+                    g.draw(Some(&game), Some(&avatar), &layout, false)?;
                     g.swap.Present(0, DXGI_PRESENT(0)).ok()?;
                     clock.presented();
                     clock.wait();

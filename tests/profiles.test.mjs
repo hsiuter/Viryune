@@ -7,7 +7,12 @@ test('new game never inherits the preceding audio route',()=>{
 })
 test('restore audio, anchor, visibility and orientation including zero gain',()=>{
   const config=decodeProfile(['saved','','route-id',0,0,610,45,true,false,true,true].join('\t'))
-  assert.deepEqual(config,{saved:true,temporary:false,sender:'',endpoint:'route-id',height:720,fps:30,gain:0,x:0,y:610,scale:45,flags:{2:true,3:true,4:false,7:true}})
+  assert.deepEqual(config,{saved:true,temporary:false,sender:'',endpoint:'route-id',height:720,fps:30,gain:0,x:0,y:610,scale:45,follow:true,chroma:'',strength:30,flags:{2:true,3:true,4:false,7:true}})
+})
+
+test('restore window following and the removed background color',()=>{
+  const p=decodeProfile(['saved','','off',80,0,0,62,false,false,false,false,720,30,false,'#00ff00',55].join('\t'))
+  assert.deepEqual([p.follow,p.chroma,p.strength],[false,'#00ff00',55])
 })
 
 test('new games use a mutable spare output, saved choices are never replaced',()=>{

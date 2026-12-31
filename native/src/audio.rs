@@ -422,6 +422,8 @@ const FORMAT: WAVEFORMATEX = WAVEFORMATEX {
     wBitsPerSample: 16,
     cbSize: 0,
 };
+/// Not a fault when the output waits for the game to return.
+pub const ENDED: &str = "Game process ended";
 fn scaled(sample: i16, gain: u32) -> i16 {
     (sample as i32 * gain.min(100) as i32 / 100) as i16
 }
@@ -498,7 +500,7 @@ unsafe fn run(pid: u32, endpoint: &str, state: &Shared, first: bool) -> Result<(
             .as_ref()
             .is_some_and(|p| WaitForSingleObject(p.0, 0) != WAIT_TIMEOUT)
         {
-            return Err(Error::new(E_INVALIDARG, "Game process ended"));
+            return Err(Error::new(E_INVALIDARG, ENDED));
         }
         if let (Some(q), Some((client, _, _))) = (&quiet, &output) {
             if checked.elapsed() >= Duration::from_millis(10) {

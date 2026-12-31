@@ -116,7 +116,7 @@ const db=i=>Number.isFinite(level(i))?level(i).toFixed(1)+' dB':'−∞ dB'
 const missing=computed(()=>!['off','meter'].includes(route.value)&&!device.value)
 const allowed=computed(()=>game.value && (!preview.value||avatar.value) && !missing.value && device.value?.[3]!=='busy' && (device.value?.[3]!=='unknown'||confirmed.value))
 async function loadProfile(){
- confirmed.value=false
+ confirmed.value=custom.value=false
  const p=decodeProfile(game.value?await request('profile',game.value):'new')
  profile.value=p
  avatar.value=p.saved?p.sender:(senders.value.find(s=>/vtubestudio/i.test(s[1]))?.[1]||'VTubeStudioSpout')
@@ -168,6 +168,11 @@ async function poll(){
      profile.value.height=Number(data[21])
      profile.value.fps=Number(data[22])
    }
+   if(data.length>=29){
+     profile.value.follow=data[24]==='true'
+     profile.value.chroma=data[25]
+     profile.value.strength=Number(data[26])
+   }
    if(data.length>=20){
      game.value=data[16]
      avatar.value=data[17]
@@ -201,6 +206,35 @@ function slider(name,idx,e){
  state.value[idx]=e.target.value
  command(name,e.target.value)
 }
+// Works before and during output. Before output, a new game also keeps its other choices.
+let adjusting
+function adjust(delay=0){
+ hold=Date.now()+delay+400
+ clearTimeout(adjusting)
+ adjusting=setTimeout(async()=>{
+ try{
+ const p=profile.value
+ if(!active.value&&!p.saved){
+  await request('save',game.value,avatar.value,route.value,p.height,p.fps)
+  p.saved=true
+ }
+ await request('adjust',game.value,p.chroma,p.strength,p.follow?'yes':'no')
+ }catch(e){notice.value=String(e)}
+ },delay)
+}
+const presets=['','#00ff00','#0000ff'], custom=ref(false)
+const keyMode=computed(()=>custom.value||!presets.includes(profile.value.chroma)?'custom':profile.value.chroma)
+function chooseKey(e){
+ custom.value=e.target.value==='custom'
+ profile.value.chroma=custom.value?profile.value.chroma||'#ff00ff':e.target.value
+ adjust()
+}
+const showing=computed(()=>{
+ if(!ready.value||preview.value||state.value.length<29)return ''
+ const name=state.value[27]
+ return !name?t('正在等待遊戲重新開啟。輸出視窗會保持開啟，Discord 不用重新分享。'):
+  state.value[28]!=='true'?t('已找到「{name}」，正在等待畫面。若一直沒出現，請將遊戲改為無邊框視窗。',{name}):t('目前畫面：{name}',{name})
+})
 function position(e){
  if(!ready.value)return
  const r=e.currentTarget.getBoundingClientRect()
@@ -228,7 +262,7 @@ onUnmounted(()=>{disposed=true;removeEventListener('viryune-start',remoteStart);
  <div v-if="closed" class="finished">{{t('Viryune Studio 已結束，可以關閉此分頁。')}}</div>
  <div v-else class="frame">
  <div class="bar">
- <div class="brand"><img :src="mark" width="38" height="38" alt="">Viryune Studio <em>v1.0.0-rc.3</em></div>
+ <div class="brand"><img :src="mark" width="38" height="38" alt="">Viryune Studio <em>v1.0.0-rc.4</em></div>
  <div class="stats" :title="t('Viryune 主程序使用量，不含瀏覽器或遊戲')">CPU <b>{{stats?.cpu??'—'}}</b> RAM <b>{{stats?.ram??'—'}}</b></div>
  <div class="badge" role="status" :class="{on:ready&&!offline}">●　{{status}}</div>
  <button class="lang" :lang="lang==='en'?'zh-Hant':'en'" :aria-label="lang==='en'?'切換為中文':'Switch to English'" @click="switchLanguage">{{lang==='en'?'中文':'EN'}}</button>
@@ -289,7 +323,7 @@ onUnmounted(()=>{disposed=true;removeEventListener('viryune-start',remoteStart);
  </dialog>
  <dialog ref="resetDialog" aria-labelledby="resetTitle">
  <h2 id="resetTitle">{{preview?t('重設角色預覽設定？'):t('重設此遊戲設定？')}}</h2>
- <p>{{t('將清除角色位置、音訊裝置、解析度與幀率設定。')}}</p>
+ <p>{{t('將清除角色位置、去背、視窗跟隨、音訊裝置、解析度與幀率設定。')}}</p>
  <form method="dialog" class="actions"><button autofocus>{{t('取消')}}</button><button class="stopBtn" @click="editProfile('reset')">{{t('確認重設')}}</button></form>
  </dialog>
  <dialog ref="lab" aria-labelledby="labTitle" @cancel="testing&&$event.preventDefault()">
@@ -317,11 +351,26 @@ onUnmounted(()=>{disposed=true;removeEventListener('viryune-start',remoteStart);
  <option disabled value="">{{t('選擇要分享的視窗')}}</option><option value="avatar">{{t('僅預覽角色')}}</option>
  <option v-for="w in windows" :key="w[1]" :value="w[1]">{{w[2]}}　·　{{w[1].split(':')[1]}}</option>
  </select>
+ <template v-if="game&&!preview">
+ <label class="check"><input type="checkbox" v-model="profile.follow" :disabled="busy||(profile.temporary&&!active)" @change="adjust()">{{t('自動跟隨遊戲視窗')}}</label>
+ <p role="status">{{showing||t('大廳開啟遊戲時會自動切換，遊戲關閉後繼續等待。像英雄聯盟這類遊戲，請選大廳視窗。')}}</p>
+ </template>
  <label>{{t('角色來源')}} <span v-if="active&&avatar">{{flag(2)?t('已隱藏'):flag(1)?t('已連線'):t('等待訊號')}}</span></label>
  <select aria-label="Spout2" v-model="avatar" :disabled="active||busy||!game" @change="editProfile('save')"><option value="">{{t('關閉角色')}}</option>
  <option v-for="s in senders" :key="s[1]" :value="s[1]">{{s[1]}}</option>
  <option v-if="!senders.some(s=>s[1]==='VTubeStudioSpout')" value="VTubeStudioSpout">{{t('等待 {name}',{name:'VTubeStudioSpout'})}}</option>
  <option v-if="avatar&&avatar!=='VTubeStudioSpout'&&!senders.some(s=>s[1]===avatar)" :value="avatar">{{t('等待 {name}',{name:avatar})}}</option></select>
+ <template v-if="avatar&&game">
+ <label for="chroma">{{t('去背顏色')}}</label>
+ <div class="chroma"><select id="chroma" :value="keyMode" :disabled="busy||(profile.temporary&&!active)" @change="chooseKey">
+ <option value="">{{t('不使用（角色背景已透明）')}}</option><option value="#00ff00">{{t('綠色')}}</option><option value="#0000ff">{{t('藍色')}}</option><option value="custom">{{t('自訂顏色')}}</option></select>
+ <input v-if="keyMode==='custom'" type="color" :aria-label="t('自訂顏色')" v-model="profile.chroma" @input="adjust(120)"></div>
+ <template v-if="keyMode">
+ <label for="strength">{{t('去背強度')}} <span>{{profile.strength}}%</span></label>
+ <input id="strength" type="range" min="0" max="100" v-model.number="profile.strength" @input="adjust(120)">
+ <p>{{t('角色身上相近的顏色也會變透明，請選角色沒有用到的顏色。')}}</p>
+ </template>
+ </template>
  <div class="routeHead"><label for="route">{{t('遊戲音訊 · 48 kHz 雙聲道')}}</label>
  <button v-if="!active" :disabled="!canTest" @click="openTest()">{{t('測試聲道')}}</button></div>
  <select id="route" :aria-label="t('音訊轉送')" v-model="route" :disabled="active||busy||preview||!game" @change="editProfile('save')">

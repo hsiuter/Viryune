@@ -1,4 +1,5 @@
 //! Control path only. Video and PCM stay inside the native rendering thread.
+use super::filter::Chroma;
 use super::profiles::{identity, Profile, Store};
 use super::*;
 use std::sync::{
@@ -90,6 +91,7 @@ enum Action {
     Scale(f32),
     Move(f32, f32),
     Position(f32, f32),
+    Adjust(Chroma, bool),
 }
 pub(super) struct Link {
     id: Option<String>,
@@ -119,7 +121,13 @@ impl Link {
                     77 => l.mirror = !l.mirror,
                     70 => l.flip = !l.flip,
                     72 => l.hidden = !l.hidden,
-                    82 => *l = Layout::default(),
+                    82 => {
+                        *l = Layout {
+                            chroma: l.chroma,
+                            follow: l.follow,
+                            ..Default::default()
+                        }
+                    }
                     65 => s.key(k),
                     _ => {}
                 },
@@ -128,6 +136,10 @@ impl Link {
                     if let Some(session) = &s.session {
                         session.set_gain(s.effective())
                     }
+                }
+                Ok(Action::Adjust(chroma, follow)) => {
+                    l.chroma = chroma;
+                    l.follow = follow
                 }
                 Ok(Action::Scale(v)) => l.scale = v,
                 Ok(Action::Position(x, y)) => {
@@ -141,7 +153,17 @@ impl Link {
             }
         }
     }
-    pub(super) fn report(&self, l: &Layout, s: &Sound, avatar: bool, ready: bool, rate: f32) {
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn report(
+        &self,
+        l: &Layout,
+        s: &Sound,
+        avatar: bool,
+        ready: bool,
+        rate: f32,
+        title: &str,
+        pictured: bool,
+    ) {
         let (input, output, probe, drop) = s.meter;
         let fields = [
             if ready { "live" } else { "starting" }.to_owned(),
@@ -168,6 +190,12 @@ impl Link {
             self.initial.mode.height.to_string(),
             self.initial.mode.fps.to_string(),
             format!("{rate:.1}"),
+            l.follow.to_string(),
+            l.chroma.text(),
+            l.chroma.strength.to_string(),
+            // Empty while waiting for the game to come back.
+            clean(title),
+            pictured.to_string(),
         ];
         *self.status.lock().unwrap() = fields.join("\t")
     }
@@ -282,6 +310,7 @@ impl Panel {
                         if endpoint != "off" {
                             let relay = endpoint != "meter";
                             let dest = if relay { endpoint } else { String::new() };
+                            sound.plan = Some((dest.clone(), confirmed));
                             sound.session = Some(audio::Session::live(
                                 pid,
                                 dest,
@@ -398,6 +427,18 @@ impl Panel {
                     None
                 },
             ),
+            ["adjust", key, color, strength, follow] => {
+                let chroma = Chroma::parse(color, number(strength)?)?;
+                let follow = *follow == "yes";
+                if self.state().active {
+                    return self.send(Action::Adjust(chroma, follow));
+                }
+                let id = identity(target(key)?.1).ok_or("無法讀取遊戲路徑，僅限本次使用")?;
+                let mut p = self.store.get(&id).unwrap_or_default();
+                p.adjust(&chroma, follow);
+                self.store.set(&id, Some(p));
+                Ok(self.store.note())
+            }
             ["stop"] => self.send(Action::Stop),
             ["gain", v] => self.send(Action::Gain(number(v)?.min(100))),
             ["scale", v] => self.send(Action::Scale(number(v)?.clamp(5, 400) as f32 / 100.)),
@@ -497,7 +538,7 @@ fn panel_reopens_profile_on_disk() {
     assert!(p.request("list").unwrap().contains("restore\tavatar"));
     assert_eq!(
         p.request("profile\navatar").unwrap(),
-        "saved\tMySpout\toff\t80\t960\t540\t45\tfalse\ttrue\tfalse\tfalse\t1080\t60"
+        "saved\tMySpout\toff\t80\t960\t540\t45\tfalse\ttrue\tfalse\tfalse\t1080\t60\ttrue\t\t30"
     );
     p.request("start\navatar\nMySpout\noff\n80\nno").unwrap();
     for _ in 0..100 {
@@ -555,13 +596,15 @@ fn panel_lifecycle() {
         .unwrap()
         .starts_with("live\tfalse\tfalse\ttrue\tfalse\t75"));
     assert!(p.request("reset\navatar").is_err());
+    assert!(p.request("adjust\navatar\ngreen\n55\nno").is_err());
+    p.request("adjust\navatar\n#00ff00\n55\nno").unwrap();
     p.request("position\n555\n333").unwrap();
     p.request("stop").unwrap();
     for _ in 0..100 {
         if p.request("status").unwrap() == "idle" {
             assert_eq!(
                 p.request("profile\navatar").unwrap(),
-                "saved\ttest\toff\t80\t555\t333\t75\ttrue\tfalse\tfalse\tfalse\t1440\t60"
+                "saved\ttest\toff\t80\t555\t333\t75\ttrue\tfalse\tfalse\tfalse\t1440\t60\tfalse\t#00ff00\t55"
             );
             p.request("reset\navatar").unwrap();
             assert_eq!(p.request("profile\navatar").unwrap(), "new");

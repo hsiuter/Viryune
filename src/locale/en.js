@@ -28,7 +28,7 @@ export const ui={
   '縮到系統匣後，Viryune 會繼續輸出，快捷鍵也有效。可從工作列右側的圖示重新開啟或結束。':'In the tray, Viryune keeps the output and shortcuts running. Use the icon at the right end of the taskbar to reopen or quit it.',
   '目前正在輸出，結束程式會中斷直播畫面。':'You are live. Quitting interrupts your stream.','之後會記住這個選擇，可在「快捷鍵」中更改。':'Your choice is remembered. You can change it under "Shortcuts".','縮到系統匣':'Hide to tray',
   // reset
-  '重設角色預覽設定？':'Reset the avatar preview settings?','重設此遊戲設定？':'Reset the settings for this game?','將清除角色位置、音訊裝置、解析度與幀率設定。':'This clears the avatar position, audio device, resolution and frame rate.','取消':'Cancel','確認重設':'Reset',
+  '重設角色預覽設定？':'Reset the avatar preview settings?','重設此遊戲設定？':'Reset the settings for this game?','將清除角色位置、去背、視窗跟隨、音訊裝置、解析度與幀率設定。':'This clears the avatar position, background removal, window following, audio device, resolution and frame rate.','取消':'Cancel','確認重設':'Reset',
   // channel test
   'Viryune Audio · 聲道測試':'Viryune Audio · Channel test','已確認測試通道閒置且無回送':'I checked that this channel is unused and not looped back',
   '將以 48 kHz 先送左聲道，再送右聲道，各 0.25 秒。':'Plays the left channel, then the right, for 0.25 seconds each at 48 kHz.','測試期間會將此裝置靜音，結束後還原。':'The device is muted during the test and restored afterwards.',
@@ -46,6 +46,9 @@ export const ui={
   '已確認沒有其他程式使用此裝置':'I checked that no other app uses this device','已確認此通道閒置，且未回送至耳機或麥克風':'I checked that this channel is unused and does not feed my headphones or microphone',
   '角色預覽不擷取遊戲音訊。':'The avatar preview does not capture game audio.','此模式只顯示音量，不會轉送遊戲聲音。':'This mode only shows the volume. Game audio is not relayed.','「{name}」已靜音，停止輸出後會還原。直播中請勿取消靜音。':'"{name}" is muted and will be restored when you stop. Do not unmute it while live.',
   '輸出期間會將「{name}」整個靜音，停止後還原。觀眾仍聽得到，但你無法用它聽聲音。':'"{name}" is fully muted during output and restored afterwards. Viewers still hear the game, but you cannot listen on this device.','請使用未回送的虛擬通道，避免遊戲聲音重複播放。':'Use a virtual channel that is not looped back, so the game is not heard twice.','若要分享遊戲聲，請選擇獨立音訊輸出裝置。':'To share game audio, choose a separate audio output device.',
+  '自動跟隨遊戲視窗':'Follow the game window','大廳開啟遊戲時會自動切換，遊戲關閉後繼續等待。像英雄聯盟這類遊戲，請選大廳視窗。':'Switches when a launcher opens the game, and waits when the game closes. For games like League of Legends, choose the client window.',
+  '目前畫面：{name}':'Now showing: {name}','正在等待遊戲重新開啟。輸出視窗會保持開啟，Discord 不用重新分享。':'Waiting for the game to open again. The output window stays open, so you do not have to share again on Discord.','已找到「{name}」，正在等待畫面。若一直沒出現，請將遊戲改為無邊框視窗。':'Found "{name}", waiting for a picture. If none appears, set the game to borderless window mode.',
+  '去背顏色':'Remove background color','不使用（角色背景已透明）':'Off (background is already transparent)','綠色':'Green','藍色':'Blue','自訂顏色':'Custom color','去背強度':'Strength','角色身上相近的顏色也會變透明，請選角色沒有用到的顏色。':'Similar colors on the avatar become transparent too. Pick a color that your avatar does not use.',
   // avatar
   '角色位置':'Avatar position','重設':'Reset','輸出後點擊定位，或在輸出視窗拖曳角色。':'While live, click here to place the avatar, or drag it in the output window.','縮放':'Size','水平翻轉':'Mirror','上下翻轉':'Flip','隱藏':'Hide',
   // volume

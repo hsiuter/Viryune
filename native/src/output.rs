@@ -17,6 +17,7 @@ use windows::{
         Graphics::{
             Direct2D::{Common::*, *},
             Direct3D11::*,
+            DirectWrite::*,
             Dxgi::{Common::*, *},
         },
         System::{
@@ -27,6 +28,8 @@ use windows::{
     },
 };
 use windows_numerics::Matrix3x2;
+mod filter;
+mod follow;
 pub mod panel;
 mod profiles;
 mod resources;
@@ -305,6 +308,8 @@ struct Graphics {
     dx: IDXGIDevice,
     dc: ID2D1DeviceContext,
     swap: IDXGISwapChain1,
+    text: IDWriteTextFormat,
+    ink: ID2D1SolidColorBrush,
 }
 impl Graphics {
     unsafe fn new(hwnd: HWND, mode: Mode) -> Result<Self> {
@@ -350,12 +355,35 @@ impl Graphics {
         // Render vectors and source textures directly to full-resolution pixels.
         let dpi = 96. * mode.factor();
         dc.SetDpi(dpi, dpi);
+        let fonts: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
+        let text = fonts.CreateTextFormat(
+            w!("Microsoft JhengHei UI"),
+            None,
+            DWRITE_FONT_WEIGHT_NORMAL,
+            DWRITE_FONT_STYLE_NORMAL,
+            DWRITE_FONT_STRETCH_NORMAL,
+            26.,
+            w!("zh-TW"),
+        )?;
+        text.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER)?;
+        text.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)?;
+        let ink = dc.CreateSolidColorBrush(
+            &D2D1_COLOR_F {
+                r: 0.71,
+                g: 0.76,
+                b: 0.85,
+                a: 1.,
+            },
+            None,
+        )?;
         Ok(Self {
             dev,
             ctx,
             dx,
             dc,
             swap,
+            text,
+            ink,
         })
     }
     unsafe fn bitmap(&self, tex: &ID3D11Texture2D, alpha: bool) -> Result<ID2D1Bitmap1> {
@@ -384,6 +412,7 @@ impl Graphics {
         game: Option<&ID2D1Bitmap1>,
         avatar: Option<&ID2D1Bitmap1>,
         layout: &Layout,
+        waiting: bool,
     ) -> Result<()> {
         self.dc.BeginDraw();
         self.dc.Clear(Some(&D2D1_COLOR_F {
@@ -409,6 +438,22 @@ impl Graphics {
                 D2D1_INTERPOLATION_MODE_LINEAR,
                 None,
                 None,
+            );
+        }
+        if waiting && game.is_none() {
+            let words: Vec<u16> = "等待遊戲畫面\nWaiting for the game".encode_utf16().collect();
+            self.dc.DrawText(
+                &words,
+                &self.text,
+                &D2D_RECT_F {
+                    left: 0.,
+                    top: 0.,
+                    right: W as f32,
+                    bottom: H as f32,
+                },
+                &self.ink,
+                D2D1_DRAW_TEXT_OPTIONS_NONE,
+                DWRITE_MEASURING_MODE_NATURAL,
             );
         }
         if let Some(image) = avatar.filter(|_| !layout.hidden) {
@@ -453,6 +498,9 @@ struct Layout {
     mirror: bool,
     flip: bool,
     hidden: bool,
+    chroma: filter::Chroma,
+    /// Keep the output open and show the game again when its window is replaced.
+    follow: bool,
 }
 impl Default for Layout {
     fn default() -> Self {
@@ -463,6 +511,8 @@ impl Default for Layout {
             mirror: false,
             flip: false,
             hidden: false,
+            chroma: Default::default(),
+            follow: true,
         }
     }
 }
@@ -491,6 +541,10 @@ struct Sound {
     muted: bool,
     relay: bool,
     last: Option<Instant>,
+    /// Relay device and whether an unknown route was confirmed. Used again for the next window.
+    plan: Option<(String, bool)>,
+    /// The relay stopped for a reason that needs the user, so a new window must not restart it.
+    halted: bool,
 }
 fn db(peak: u32) -> String {
     if peak == 0 {
@@ -575,6 +629,33 @@ impl Sound {
             });
         }
     }
+    /// Releases the relay device while there is no game to hear.
+    fn leave(&mut self) {
+        self.session = None;
+        self.ready = false;
+        self.meter = Default::default();
+        if !self.halted {
+            self.relay = false;
+            self.fault.clear();
+        }
+    }
+    fn enter(&mut self, pid: u32) {
+        let Some((endpoint, confirmed)) = self.plan.clone().filter(|_| !self.halted) else {
+            return;
+        };
+        let relay = !endpoint.is_empty();
+        match audio::Session::live(pid, endpoint, self.effective(), confirmed) {
+            Ok(session) => {
+                self.session = Some(session);
+                self.relay = relay;
+                if relay && self.probe.is_none() {
+                    self.probe = audio::Session::probe().ok()
+                }
+            }
+            Err(e) => self.fault = e.to_string(),
+        }
+        self.last = None;
+    }
     fn effective(&self) -> u32 {
         if self.muted {
             0
@@ -609,6 +690,7 @@ impl Sound {
         match session.poll(self.effective()) {
             Err(e) => {
                 eprintln!("\n音訊停止，保留畫面：{e}");
+                self.halted = !e.contains(audio::ENDED);
                 self.fault = e;
                 self.ready = false;
                 self.meter = Default::default();
@@ -724,6 +806,11 @@ unsafe fn stream(source: HWND, pid: u32, sender: String, smoke: bool, mode: Mode
     };
     render(source, pid, sender, smoke, sound, None, mode)
 }
+unsafe fn window_title(h: HWND) -> String {
+    let mut text = [0; 512];
+    let n = GetWindowTextW(h, &mut text);
+    String::from_utf16_lossy(&text[..n as usize])
+}
 unsafe fn render(
     source: HWND,
     pid: u32,
@@ -736,6 +823,10 @@ unsafe fn render(
     let _ = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     let output = window("Viryune Output", !smoke, mode)?;
     let g = Graphics::new(output.0, mode)?;
+    let title = window_title(source);
+    let mut follower = follow::Follower::new(pid, &title);
+    let mut shown = (pid != 0).then_some((source, pid, title));
+    let mut pictured = false;
     let mut game = if pid == 0 {
         None
     } else {
@@ -745,7 +836,7 @@ unsafe fn render(
         )
     };
     let mut receiver = None;
-    let mut avatar = None;
+    let mut avatar: Option<filter::Filter> = None;
     let mut next = Instant::now();
     let start = next;
     let mut layout = control.as_ref().map(|c| c.layout()).unwrap_or_default();
@@ -768,12 +859,45 @@ unsafe fn render(
         }
         sound.tick();
         let tick = Instant::now();
-        if let Some(game) = game.as_mut() {
-            let mut current = 0;
-            if GetWindowThreadProcessId(source, Some(&mut current)) == 0 || current != pid {
+        if pid != 0 {
+            let gone = shown.as_ref().is_some_and(|(window, owner, _)| {
+                let mut current = 0;
+                GetWindowThreadProcessId(*window, Some(&mut current)) == 0 || current != *owner
+            });
+            let follows = layout.follow && follower.able();
+            if !follows && (gone || shown.is_none()) {
                 break;
             }
+            let mut lost = gone;
+            let mut found = None;
+            if follows && !gone {
+                match follower.step(shown.as_ref().map(|s| s.0 .0 as usize)) {
+                    follow::Step::Stay => {}
+                    follow::Step::Lost => lost = true,
+                    follow::Step::Switch(next) => found = Some(next),
+                }
+            }
+            if lost {
+                game = None;
+                shown = None;
+                pictured = false;
+                sound.leave();
+            }
+            if let Some(next) = found {
+                let window = HWND(next.hwnd as _);
+                // The window may close again at this moment. The next scan looks once more.
+                if let Ok(source) = Game::new(window, &g.dx) {
+                    game = Some(source);
+                    shown = Some((window, next.pid, next.title));
+                    pictured = false;
+                    sound.leave();
+                    sound.enter(next.pid);
+                }
+            }
+        }
+        if let Some(game) = game.as_mut() {
             if game.advance(&g)? {
+                pictured = true;
                 count += 1
             }
             if count == 0 && tick.duration_since(start) > Duration::from_secs(6) {
@@ -801,8 +925,15 @@ unsafe fn render(
             }
             if let Some(r) = receiver.as_mut() {
                 match r.update_gpu() {
-                    Ok(Some(t)) if avatar.is_none() => avatar = Some(g.bitmap(t, true)?),
-                    Ok(_) => {}
+                    Ok(Some(t)) => {
+                        if avatar.is_none() {
+                            avatar = Some(filter::Filter::new(&g, t)?)
+                        }
+                        if let Some(filter) = &avatar {
+                            filter.apply(&g, &layout.chroma)
+                        }
+                    }
+                    Ok(None) => {}
                     Err(e) => {
                         println!("角色來源中斷，正在重連：{e}");
                         avatar = None;
@@ -818,8 +949,9 @@ unsafe fn render(
         }
         g.draw(
             game.as_ref().and_then(|game| game.bitmap.as_ref()),
-            avatar.as_ref(),
+            avatar.as_ref().map(|filter| &filter.bitmap),
             &layout,
+            pid != 0,
         )?;
         g.swap.Present(0, DXGI_PRESENT(0)).ok()?;
         clock.presented();
@@ -830,6 +962,8 @@ unsafe fn render(
                 avatar.is_some(),
                 pid == 0 || count > 0,
                 clock.rate,
+                shown.as_ref().map_or("", |s| &s.2),
+                pictured,
             );
         }
         if smoke && count > 0 {
@@ -968,35 +1102,16 @@ fn gpu_blends_premultiplied_alpha() {
                     scale: 0.25,
                     ..Default::default()
                 };
-                g.draw(Some(&blue), Some(&red), &layout).unwrap();
+                g.draw(Some(&blue), Some(&red), &layout, false).unwrap();
                 let back: ID3D11Texture2D = g.swap.GetBuffer(0).unwrap();
                 let mut desc = D3D11_TEXTURE2D_DESC::default();
                 back.GetDesc(&mut desc);
                 assert_eq!((desc.Width, desc.Height), (mode.width(), height));
-                desc.Usage = D3D11_USAGE_STAGING;
-                desc.BindFlags = 0;
-                desc.MiscFlags = 0;
-                desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as u32;
-                let mut read = None;
-                g.dev.CreateTexture2D(&desc, None, Some(&mut read)).unwrap();
-                let read = read.unwrap();
-                g.ctx.CopyResource(&read, &back);
-                let mut map = D3D11_MAPPED_SUBRESOURCE::default();
-                g.ctx
-                    .Map(&read, 0, D3D11_MAP_READ, 0, Some(&mut map))
-                    .unwrap();
-                let sample = |x: u32, y: u32| {
-                    map.pData
-                        .cast::<u8>()
-                        .add((map.RowPitch * (y * height / H) + (x * height / H) * 4) as usize)
-                        .cast::<[u8; 4]>()
-                        .read()
-                };
+                let sample = |x: u32, y: u32| g.read(x * height / H, y * height / H);
                 let pixel = sample(800, 540);
                 let outside = sample(700, 540);
                 let inside = sample(720, 540);
                 let bar = sample(120, 360);
-                g.ctx.Unmap(&read, 0);
                 assert_eq!(pixel[..3], [127, 0, 128]);
                 assert_eq!(inside, pixel);
                 assert_eq!(outside[..3], [255, 0, 0]);
@@ -1008,7 +1123,38 @@ fn gpu_blends_premultiplied_alpha() {
 }
 
 #[cfg(test)]
+impl Graphics {
+    /// Reads one drawn pixel as [b, g, r].
+    unsafe fn read(&self, x: u32, y: u32) -> [u8; 3] {
+        let back: ID3D11Texture2D = self.swap.GetBuffer(0).unwrap();
+        let mut desc = D3D11_TEXTURE2D_DESC::default();
+        back.GetDesc(&mut desc);
+        desc.Usage = D3D11_USAGE_STAGING;
+        desc.BindFlags = 0;
+        desc.MiscFlags = 0;
+        desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as u32;
+        let mut read = None;
+        self.dev
+            .CreateTexture2D(&desc, None, Some(&mut read))
+            .unwrap();
+        let read = read.unwrap();
+        self.ctx.CopyResource(&read, &back);
+        let mut map = D3D11_MAPPED_SUBRESOURCE::default();
+        self.ctx
+            .Map(&read, 0, D3D11_MAP_READ, 0, Some(&mut map))
+            .unwrap();
+        let at = (map.RowPitch * y + x * 4) as usize;
+        let pixel = map.pData.cast::<u8>().add(at).cast::<[u8; 3]>().read();
+        self.ctx.Unmap(&read, 0);
+        pixel
+    }
+}
+#[cfg(test)]
 fn layer(g: &Graphics, pixel: [u8; 4], alpha: bool, width: u32, height: u32) -> ID2D1Bitmap1 {
+    unsafe { g.bitmap(&texture(g, pixel, width, height), alpha).unwrap() }
+}
+#[cfg(test)]
+fn texture(g: &Graphics, pixel: [u8; 4], width: u32, height: u32) -> ID3D11Texture2D {
     unsafe {
         let pixels = vec![pixel; (width * height) as usize];
         let desc = D3D11_TEXTURE2D_DESC {
@@ -1033,7 +1179,7 @@ fn layer(g: &Graphics, pixel: [u8; 4], alpha: bool, width: u32, height: u32) -> 
         g.dev
             .CreateTexture2D(&desc, Some(&data), Some(&mut tex))
             .unwrap();
-        g.bitmap(&tex.unwrap(), alpha).unwrap()
+        tex.unwrap()
     }
 }
 #[cfg(test)]

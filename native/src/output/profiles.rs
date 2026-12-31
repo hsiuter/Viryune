@@ -1,4 +1,4 @@
-use super::{Layout, H, W};
+use super::{filter::Chroma, Layout, H, W};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -50,6 +50,19 @@ pub(super) struct Profile {
     hidden: bool,
     #[serde(default)]
     pub muted: bool,
+    #[serde(default = "follow")]
+    pub follow: bool,
+    /// Empty, or the "#rrggbb" color to remove from the avatar picture.
+    #[serde(default)]
+    key: String,
+    #[serde(default = "strength")]
+    strength: u32,
+}
+fn follow() -> bool {
+    true
+}
+fn strength() -> u32 {
+    Chroma::default().strength
 }
 impl Default for Profile {
     fn default() -> Self {
@@ -66,6 +79,9 @@ impl Default for Profile {
             flip: false,
             hidden: false,
             muted: false,
+            follow: l.follow,
+            key: l.chroma.text(),
+            strength: l.chroma.strength,
         }
     }
 }
@@ -78,7 +94,14 @@ impl Profile {
             mirror: self.mirror,
             flip: self.flip,
             hidden: self.hidden,
+            chroma: Chroma::parse(&self.key, self.strength).unwrap_or_default(),
+            follow: self.follow,
         }
+    }
+    pub fn adjust(&mut self, chroma: &Chroma, follow: bool) {
+        self.key = chroma.text();
+        self.strength = chroma.strength;
+        self.follow = follow;
     }
     pub fn capture(&mut self, l: &Layout, gain: u32, muted: bool) {
         self.x = l.x / W as f32;
@@ -89,11 +112,12 @@ impl Profile {
         self.hidden = l.hidden;
         self.gain = gain;
         self.muted = muted;
+        self.adjust(&l.chroma, l.follow);
     }
     pub fn fields(&self) -> String {
         let l = self.layout();
         format!(
-            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
             self.sender,
             self.endpoint,
             self.gain,
@@ -105,11 +129,15 @@ impl Profile {
             self.hidden,
             self.muted,
             self.mode.height,
-            self.mode.fps
+            self.mode.fps,
+            self.follow,
+            self.key,
+            self.strength
         )
     }
     fn valid(&self) -> bool {
         self.mode.valid()
+            && Chroma::parse(&self.key, self.strength).is_ok()
             && self.gain <= 100
             && (-0.5..=1.5).contains(&self.x)
             && (-0.5..=1.5).contains(&self.y)
@@ -344,6 +372,8 @@ mod tests {
                 mirror: true,
                 hidden: true,
                 flip: true,
+                chroma: Chroma::parse("#00ff00", 45).unwrap(),
+                follow: false,
             },
             0,
             true,

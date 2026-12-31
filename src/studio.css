@@ -89,3 +89,7 @@ dialog .actions button:last-child{flex:2}
 .lang{min-width:44px}
 @media(max-width:1080px){.bar{flex-wrap:wrap}.brand{width:100%}}
 .hero{gap:12px}
+
+.check{justify-content:start;gap:7px}
+.chroma{display:flex;gap:8px}
+.chroma input{width:52px;height:auto;padding:3px;border:1px solid #354366;border-radius:8px;background:#0e1429;cursor:pointer}
