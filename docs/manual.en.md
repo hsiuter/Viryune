@@ -28,7 +28,7 @@ To change the language, press **EN / 中文** at the top of the panel. It takes 
 
 1. In VTube Studio, turn on Spout2 output and a transparent background. Without an avatar, set "Avatar source" to "No avatar".
 2. Start the game, preferably in borderless window mode.
-3. In Viryune, press "Refresh sources" and choose the game window.
+3. In Viryune, choose the game window. If the game is not listed, press "Refresh sources".
 4. Keep "Game audio" on "Automatic (recommended)". If that option is missing, see section 3.
 5. Press "Start output". In the Viryune Output window, drag the avatar to move it and scroll to resize it.
 6. On Discord, share the **window** named "Viryune Output" with sound on. Do not share your whole screen.

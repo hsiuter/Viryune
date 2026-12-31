@@ -156,6 +156,21 @@ const refresh=async()=>{
  notice.value=rows.find(r=>r[0]==='warning')?.[1]||''
  }catch(e){notice.value=String(e)}finally{busy.value=false}
 }
+// Games opened after Viryune appear without pressing the refresh button.
+// Leaves the current selection and any message alone.
+let looked=0
+async function look(){
+ if(active.value||busy.value||offline.value||Date.now()-looked<1000)return
+ looked=Date.now()
+ try{
+ const rows=(await request('list')).split('\n').map(row=>row.split('\t'))
+ if(active.value||busy.value)return
+ windows.value=rows.filter(r=>r[0]==='window'&&!/^Viryune Studio(?:$| - )/.test(r[2]))
+ senders.value=rows.filter(r=>r[0]==='sender')
+ const last=rows.find(r=>r[0]==='restore')?.[1]
+ if(!game.value&&last){game.value=last;await loadProfile()}
+ }catch{}
+}
 let timer,disposed=false,hold=0,revision=0
 async function poll(){
  try{
@@ -252,9 +267,10 @@ onMounted(async()=>{
   addEventListener('keydown',onKey,true)
   native('get').then(()=>{if(!settings.value.guided)guide.value.showModal()}).catch(e=>{notice.value=String(e)})
  }
+ addEventListener('focus',look)
  await refresh();poll();monitor()
 })
-onUnmounted(()=>{disposed=true;removeEventListener('viryune-start',remoteStart);removeEventListener('viryune-close',askClose);removeEventListener('keydown',onKey,true);clearTimeout(timer);clearTimeout(statsTimer)})
+onUnmounted(()=>{disposed=true;removeEventListener('focus',look);removeEventListener('viryune-start',remoteStart);removeEventListener('viryune-close',askClose);removeEventListener('keydown',onKey,true);clearTimeout(timer);clearTimeout(statsTimer)})
 </script>
 
 <template>
@@ -347,7 +363,7 @@ onUnmounted(()=>{disposed=true;removeEventListener('viryune-start',remoteStart);
  <p v-if="storage" class="note">{{say(storage)}}</p>
  <p v-if="hint&&!active">{{say(hint)}}</p>
  <label>{{t('遊戲視窗')}}</label>
- <select :aria-label="t('遊戲視窗')" v-model="game" :disabled="active||busy" @change="editProfile('load')">
+ <select :aria-label="t('遊戲視窗')" v-model="game" :disabled="active||busy" @pointerenter="look" @change="editProfile('load')">
  <option disabled value="">{{t('選擇要分享的視窗')}}</option><option value="avatar">{{t('僅預覽角色')}}</option>
  <option v-for="w in windows" :key="w[1]" :value="w[1]">{{w[2]}}　·　{{w[1].split(':')[1]}}</option>
  </select>
